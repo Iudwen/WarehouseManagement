@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useWarehouse } from '../contexts/WarehouseContext';
-import type { MasterData, TransferListItem } from '../types';
+import type { MasterData, TransferListItem, StockItem } from '../types';
 import {
   ArrowRight,
   RefreshCw,
@@ -38,11 +38,12 @@ export default function Transfer() {
 
   const userRole = user?.vai_tro;
   const userKho = user?.ma_kho;
-  const canCreateTransfer = userRole === 'DIEU_PHOI';
+  const canCreateTransfer = userRole === 'DIEU_PHOI' || userRole === 'ADMIN';
 
-  // Master data
+  // Master data & Tồn kho thực tế tại kho xuất
   const [master, setMaster] = useState<MasterData | null>(null);
   const [loadingMaster, setLoadingMaster] = useState<boolean>(true);
+  const [sourceStockMap, setSourceStockMap] = useState<Record<string, number>>({});
 
   // Sinh mã phiếu theo chuẩn quy cách WMS: DC_[MA_KHO]_[YYMMDD]_[4_RANDOM]
   const generateTransferCode = (khoXuat: string) => {
@@ -97,6 +98,32 @@ export default function Transfer() {
     type: '',
     text: '',
   });
+
+  // Tải tồn kho thực tế của kho xuất đang chọn
+  const fetchSourceStock = useCallback(async (khoXuat: string) => {
+    if (!khoXuat || khoXuat === 'ALL') return;
+    try {
+      const res = await api.get(`/dashboard/summary?ma_kho=${khoXuat}`);
+      const sumData = res.data?.data || res.data || {};
+      const list: StockItem[] = sumData.stocks || sumData.san_pham || [];
+      const map: Record<string, number> = {};
+      list.forEach((s) => {
+        map[s.ma_sp] = Number(s.so_luong) || 0;
+      });
+      setSourceStockMap(map);
+    } catch (err) {
+      console.error('Lỗi tải tồn kho nguồn:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSourceStock(formData.kho_xuat);
+  }, [formData.kho_xuat, fetchSourceStock]);
+
+  const selectedSourceAvail = formData.ma_sp ? (sourceStockMap[formData.ma_sp] ?? 0) : 0;
+  const isTransferOverStock = Boolean(formData.ma_sp) && formData.so_luong > selectedSourceAvail;
+  const isTransferLowAfter =
+    Boolean(formData.ma_sp) && !isTransferOverStock && selectedSourceAvail - formData.so_luong <= 15;
 
   // 1. Tải danh mục Master Data từ Backend
   const fetchMasterData = useCallback(async () => {
@@ -467,26 +494,26 @@ export default function Transfer() {
         />
       </div>
 
-      {/* Thông báo toàn cục cho thao tác */}
+      {/* Floating Toast thông báo toàn cục cho thao tác Saga */}
       {actionStatus.text && (
         <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between gap-3 ${
+          className={`fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl border-2 text-xs font-bold flex items-start justify-between gap-3 shadow-2xl ${
             actionStatus.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border border-rose-200'
+              ? 'bg-emerald-50 text-emerald-900 border-emerald-400'
+              : 'bg-rose-50 text-rose-900 border-rose-400'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-start gap-2.5">
             {actionStatus.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
             )}
-            <span>{actionStatus.text}</span>
+            <span className="leading-relaxed">{actionStatus.text}</span>
           </div>
           <button
             onClick={() => setActionStatus({ type: '', text: '' })}
-            className="text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+            className="text-slate-400 hover:text-slate-700 text-xs cursor-pointer shrink-0"
           >
             Đóng
           </button>
@@ -511,7 +538,7 @@ export default function Transfer() {
               </div>
             </div>
             <span className="text-xs font-bold px-3 py-1 bg-blue-50 text-blue-700 rounded-full border border-blue-200">
-              Quyền Điều Phối Viên
+              {userRole === 'ADMIN' ? 'Quyền Super-Admin Override' : 'Quyền Điều Phối Viên'}
             </span>
           </div>
 
@@ -606,7 +633,7 @@ export default function Transfer() {
                     <option value="">-- Chọn sản phẩm trong kho --</option>
                     {master?.san_pham?.map((sp) => (
                       <option key={sp.ma_sp} value={sp.ma_sp}>
-                        {sp.ten_sp} ({sp.ma_sp}) — ĐVT: {sp.don_vi}
+                        {sp.ten_sp} ({sp.ma_sp}) — ĐVT: {sp.don_vi} [Tồn {formData.kho_xuat}: {sourceStockMap[sp.ma_sp] ?? 0}]
                       </option>
                     ))}
                   </select>
@@ -614,27 +641,63 @@ export default function Transfer() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Số Lượng Chuyển</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700">Số Lượng Chuyển</label>
+                  {formData.ma_sp && (
+                    <span className="text-[11px] font-mono font-bold text-slate-500">
+                      Tồn {formData.kho_xuat}: <strong className="text-blue-700">{selectedSourceAvail}</strong>
+                    </span>
+                  )}
+                </div>
                 <input
                   type="number"
                   min="1"
                   required
-                  className="w-full border border-slate-300 rounded-xl p-2.5 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-white font-bold"
+                  className={`w-full border rounded-xl p-2.5 text-xs focus:ring-2 bg-white font-bold ${
+                    isTransferOverStock
+                      ? 'border-rose-500 text-rose-700 focus:ring-rose-500/20 focus:border-rose-500'
+                      : 'border-slate-300 focus:ring-blue-500/20 focus:border-blue-500'
+                  }`}
                   value={formData.so_luong}
                   onChange={(e) => setFormData({ ...formData, so_luong: Math.max(1, parseInt(e.target.value) || 1) })}
                 />
               </div>
             </div>
 
+            {/* Cảnh báo tồn kho nguồn tức thì */}
+            {isTransferOverStock && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-700 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  Kho xuất {formData.kho_xuat} không đủ tồn kho! Hiện chỉ còn{' '}
+                  <strong className="font-mono">{selectedSourceAvail}</strong> sản phẩm {formData.ma_sp} (bạn đang nhập {formData.so_luong}).
+                </span>
+              </div>
+            )}
+
+            {isTransferLowAfter && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-semibold text-amber-800 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Cảnh báo sắp hết hàng: Sau khi điều chuyển, kho {formData.kho_xuat} chỉ còn{' '}
+                  <strong className="font-mono">{selectedSourceAvail - formData.so_luong}</strong> sản phẩm (dưới ngưỡng an toàn 15). Vẫn cho phép lập phiếu.
+                </span>
+              </div>
+            )}
+
             <div className="pt-2 flex justify-end">
               <button
                 type="submit"
-                disabled={formSubmitting}
-                className="flex items-center justify-center gap-2 bg-blue-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-blue-700 transition shadow-xs disabled:opacity-50 text-xs cursor-pointer"
+                disabled={formSubmitting || isTransferOverStock}
+                className="flex items-center justify-center gap-2 bg-blue-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-blue-700 transition shadow-xs disabled:opacity-50 disabled:cursor-not-allowed text-xs cursor-pointer"
               >
                 {formSubmitting ? (
                   <>
                     <RotateCcw className="w-4 h-4 animate-spin" /> Đang tạo phiếu...
+                  </>
+                ) : isTransferOverStock ? (
+                  <>
+                    <AlertTriangle className="w-4 h-4" /> Vượt quá tồn kho nguồn
                   </>
                 ) : (
                   <>

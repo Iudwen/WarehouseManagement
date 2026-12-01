@@ -566,6 +566,25 @@ export const createExportRequest = async (
       throw new Error('Danh sách hàng xuất không được rỗng');
     }
 
+    // Kiểm tra tồn kho khả dụng ngay lúc tạo phiếu xuất (chặn sớm yêu cầu xuất vượt tồn)
+    const qtyBySku = new Map<string, number>();
+    for (const item of items) {
+      if (item.so_luong <= 0) {
+        throw new Error(`Số lượng xuất sản phẩm ${item.ma_sp} phải lớn hơn 0`);
+      }
+      qtyBySku.set(item.ma_sp, (qtyBySku.get(item.ma_sp) || 0) + Number(item.so_luong));
+    }
+
+    for (const [maSp, reqQty] of qtyBySku.entries()) {
+      const currentStock = await getCurrentStockForUpdate(client, ma_kho, maSp);
+      if (currentStock < reqQty) {
+        throw new Error(
+          `Kho ${ma_kho} không đủ tồn kho cho sản phẩm ${maSp} ` +
+          `(Hiện có: ${currentStock}, Yêu cầu xuất: ${reqQty}). Không thể tạo phiếu xuất vượt tồn.`
+        );
+      }
+    }
+
     // Tạo phiếu xuất với trạng thái chờ duyệt
     await insertExportReceipt(
       client,
@@ -576,9 +595,6 @@ export const createExportRequest = async (
     );
 
     for (const item of items) {
-      if (item.so_luong <= 0) {
-        throw new Error(`Số lượng xuất sản phẩm ${item.ma_sp} phải lớn hơn 0`);
-      }
       await insertExportDetail(
         client,
         ma_phieu_xuat,
@@ -633,6 +649,18 @@ export const approveExportRequest = async (
         }
       }
       await replaceExportReceiptDetails(client, maPhieuXuat, adjustedItems);
+    }
+
+    // Kiểm tra tồn kho trước khi duyệt (tránh duyệt phiếu vượt tồn thực tế)
+    const finalItems = await getExportReceiptDetails(client, maPhieuXuat);
+    for (const item of finalItems) {
+      const currentStock = await getCurrentStockForUpdate(client, receipt.ma_kho, item.ma_sp);
+      if (currentStock < Number(item.so_luong)) {
+        throw new Error(
+          `Không thể duyệt phiếu ${maPhieuXuat}: Kho ${receipt.ma_kho} không đủ tồn cho ${item.ma_sp} ` +
+          `(Hiện có: ${currentStock}, Cần xuất: ${item.so_luong}).`
+        );
+      }
     }
 
     await updateExportReceiptStatus(client, maPhieuXuat, 'DA_DUYET');

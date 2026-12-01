@@ -81,11 +81,13 @@ export const handleApproveTransfer = async (
 ): Promise<void> => {
   try {
     const { maPhieu } = req.params;
+    const isAdmin = req.user?.vai_tro === 'ADMIN';
 
     const result = await approveTransfer(
       maPhieu,
       req.user?.ma_nguoi_dung,
-      req.maKhoContext
+      req.maKhoContext,
+      isAdmin
     );
 
     res.status(200).json({
@@ -107,11 +109,13 @@ export const handleSourceShipment = async (
 ): Promise<void> => {
   try {
     const { maPhieu } = req.params;
+    const isAdmin = req.user?.vai_tro === 'ADMIN';
 
     const result = await shipTransfer(
       maPhieu,
       req.user?.ma_nguoi_dung,
-      req.maKhoContext
+      req.maKhoContext,
+      isAdmin
     );
 
     res.status(200).json({
@@ -133,11 +137,13 @@ export const handleDestinationReceiving = async (
 ): Promise<void> => {
   try {
     const { maPhieu } = req.params;
+    const isAdmin = req.user?.vai_tro === 'ADMIN';
 
     const result = await receiveTransfer(
       maPhieu,
       req.user?.ma_nguoi_dung,
-      req.maKhoContext
+      req.maKhoContext,
+      isAdmin
     );
 
     res.status(200).json({
@@ -158,11 +164,13 @@ export const handleConfirmSourceTransfer = async (
 ): Promise<void> => {
   try {
     const { maPhieu } = req.params;
+    const isAdmin = req.user?.vai_tro === 'ADMIN';
 
     const result = await confirmSourceTransfer(
       maPhieu,
       req.user?.ma_nguoi_dung,
-      req.maKhoContext
+      req.maKhoContext,
+      isAdmin
     );
 
     res.status(200).json({

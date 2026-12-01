@@ -168,8 +168,7 @@ BEGIN
     -- 5. Cập nhật reservation sang CONSUMED
     UPDATE stock_reservation
     SET
-        trang_thai = 'CONSUMED',
-        consumed_at = CURRENT_TIMESTAMP
+        trang_thai = 'CONSUMED'
     WHERE reservation_id = v_reservation_id;
 
     -- 6. Ghi Outbox event
@@ -194,6 +193,8 @@ BEGIN
             'ma_kho', p_ma_kho,
             'ma_sp', p_ma_sp,
             'so_luong', v_so_luong,
+            'ton_truoc', v_ton_hien_tai,
+            'ton_sau', v_ton_sau,
             'event_time', CURRENT_TIMESTAMP
         ),
         'PENDING',

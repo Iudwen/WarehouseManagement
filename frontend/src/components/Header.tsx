@@ -1,7 +1,8 @@
-import { Search, Bell, LogOut, Lock, Building2 } from 'lucide-react';
+import { Search, LogOut, Lock, Building2 } from 'lucide-react';
 import { useWarehouse } from '../contexts/WarehouseContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
+import NotificationDropdown from './NotificationDropdown';
 
 const ROLE_LABELS: Record<string, string> = {
   ADMIN: 'Quản trị viên',
@@ -121,14 +122,8 @@ export default function Header() {
           <span>Hệ Thống Sẵn Sàng</span>
         </div>
 
-        {/* Notifications */}
-        <button
-          className="relative p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-          title="Thông báo hệ thống"
-        >
-          <Bell className="w-4 h-4" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-blue-600 rounded-full ring-2 ring-white"></span>
-        </button>
+        {/* Notifications Dropdown */}
+        <NotificationDropdown selectedWarehouse={selectedWarehouse} />
 
         {/* User Profile Card */}
         <div className="flex items-center gap-3 pl-3 border-l border-slate-200">

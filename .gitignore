@@ -16,6 +16,7 @@ npm-debug.log*
 # IDE & Editor files
 .vscode/
 .idea/
+.kilo/
 *.suo
 *.ntvs*
 *.njsproj
@@ -27,3 +28,4 @@ __pycache__/
 *.py[cod]
 *.bak
 scratch/
+schema_*.sql

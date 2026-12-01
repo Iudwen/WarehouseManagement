@@ -21,11 +21,23 @@ import {
  * Trợ giúp phân giải Database Connection Pool cho các bảng nghiệp vụ chi nhánh
  * (phieu_nhap, phieu_xuat, ton_kho, stock_ledger chỉ tồn tại ở các Node, không có ở Central)
  */
+const VALID_BRANCH_CODES = new Set(['HN', 'HN01', 'DN', 'DN01', 'HCM', 'HCM01']);
+
 const getBranchPool = (req: CustomRequest, fallbackKhoOrCode?: string): Pool => {
+  // Ưu tiên mã kho tường minh trong body/query/header (hữu ích khi Admin thao tác phiếu có mã cũ như PN0001)
+  const maKhoFromReq =
+    (req.body?.ma_kho as string) ||
+    (req.query?.ma_kho as string) ||
+    (req.headers['x-warehouse-id'] as string);
+
+  if (maKhoFromReq && VALID_BRANCH_CODES.has(maKhoFromReq.trim().toUpperCase())) {
+    return getDbPool(maKhoFromReq);
+  }
+
   if (fallbackKhoOrCode) {
     const match = fallbackKhoOrCode.match(/^(?:PN|PX|DC)_([A-Za-z0-9]+)_/i);
     const kho = match ? match[1] : fallbackKhoOrCode;
-    if (kho && kho.toUpperCase() !== 'CENTRAL' && kho.toUpperCase() !== 'ALL') {
+    if (kho && VALID_BRANCH_CODES.has(kho.trim().toUpperCase())) {
       return getDbPool(kho);
     }
   }
@@ -34,16 +46,7 @@ const getBranchPool = (req: CustomRequest, fallbackKhoOrCode?: string): Pool => 
     return req.dbPool;
   }
 
-  const maKhoFromReq =
-    (req.query?.ma_kho as string) ||
-    (req.body?.ma_kho as string) ||
-    (req.headers['x-warehouse-id'] as string);
-
-  if (maKhoFromReq && maKhoFromReq.toUpperCase() !== 'CENTRAL' && maKhoFromReq.toUpperCase() !== 'ALL') {
-    return getDbPool(maKhoFromReq);
-  }
-
-  if (req.user?.ma_kho && req.user.ma_kho.toUpperCase() !== 'CENTRAL' && req.user.ma_kho.toUpperCase() !== 'ALL') {
+  if (req.user?.ma_kho && VALID_BRANCH_CODES.has(req.user.ma_kho.trim().toUpperCase())) {
     return getDbPool(req.user.ma_kho);
   }
 
@@ -114,7 +117,8 @@ export const handleListImports = async (req: CustomRequest, res: Response): Prom
  */
 export const handleImport = async (req: CustomRequest, res: Response): Promise<void> => {
   try {
-    const targetKho = req.body?.ma_kho || req.maKhoContext || 'HN01';
+    const rawKho = (req.body?.ma_kho || req.maKhoContext || 'HN01').toString().trim().toUpperCase();
+    const targetKho = VALID_BRANCH_CODES.has(rawKho) ? rawKho : 'HN01';
     const pool = getBranchPool(req, targetKho);
 
     const payload = {
@@ -286,7 +290,8 @@ export const handleListExports = async (req: CustomRequest, res: Response): Prom
  */
 export const handleExport = async (req: CustomRequest, res: Response): Promise<void> => {
   try {
-    const targetKho = req.body?.ma_kho || req.maKhoContext || 'HN01';
+    const rawKho = (req.body?.ma_kho || req.maKhoContext || 'HN01').toString().trim().toUpperCase();
+    const targetKho = VALID_BRANCH_CODES.has(rawKho) ? rawKho : 'HN01';
     const pool = getBranchPool(req, targetKho);
 
     const payload = {

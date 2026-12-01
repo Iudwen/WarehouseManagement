@@ -33,7 +33,7 @@ router.post(
 router.post(
   '/:maPhieu/approve',
   auth,
-  roleGuard('QUAN_LY_KHO'),
+  roleGuard('QUAN_LY_KHO', 'ADMIN'),
   dbSelector,
   handleApproveTransfer
 );
@@ -41,7 +41,7 @@ router.post(
 router.post(
   '/:maPhieu/source-confirm',
   auth,
-  roleGuard('NHAN_VIEN_KHO'),
+  roleGuard('NHAN_VIEN_KHO', 'ADMIN'),
   dbSelector,
   handleConfirmSourceTransfer
 );
@@ -49,7 +49,7 @@ router.post(
 router.post(
   '/:maPhieu/source-ship',
   auth,
-  roleGuard('NHAN_VIEN_KHO'),
+  roleGuard('NHAN_VIEN_KHO', 'ADMIN'),
   dbSelector,
   handleSourceShipment
 );
@@ -57,7 +57,7 @@ router.post(
 router.post(
   '/:maPhieu/destination-receive',
   auth,
-  roleGuard('NHAN_VIEN_KHO'),
+  roleGuard('NHAN_VIEN_KHO', 'ADMIN'),
   dbSelector,
   handleDestinationReceiving
 );

@@ -3,6 +3,7 @@ import { AuthProvider } from './contexts/AuthContext';
 import { WarehouseProvider } from './contexts/WarehouseContext';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
+import StockCatalog from './pages/StockCatalog';
 import Inventory from './pages/Inventory';
 import Transfer from './pages/Transfer';
 import AuditLogs from './pages/AuditLogs';
@@ -28,7 +29,7 @@ function AppRoutes() {
     <Layout>
       <Routes>
         <Route path="/" element={<Dashboard />} />
-        <Route path="/inventory" element={<Inventory />} />
+        <Route path="/inventory" element={<StockCatalog />} />
         <Route path="/map" element={<WarehouseMap />} />
         <Route path="/import" element={<Inventory />} />
         <Route path="/export" element={<Inventory />} />

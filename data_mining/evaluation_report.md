@@ -68,18 +68,18 @@ Dữ liệu được trích xuất từ tập Analytical Dataset hợp nhất đ
 
 | Mô hình | MAE | RMSE | MAPE (%) | Cải thiện MAE so với Baseline |
 | :--- | :---: | :---: | :---: | :---: |
-| **Baseline (Rolling Mean 7)** | **14.8141** | **18.3812** | **117.49** | 0.00% |
-| **Linear Ridge Regression** | **14.0208** | **17.0896** | **116.11** | 5.35% — TỐT NHẤT |
-| **Random Forest Regressor** | **14.0679** | **17.1548** | **116.61** | 5.04% |
-| **LightGBM Regressor** | **14.0509** | **17.1553** | **116.03** | 5.15% |
+| **Baseline (Rolling Mean 7)** | **14.7424** | **18.2691** | **117.39** | 0.00% |
+| **Linear Ridge Regression** | **13.9639** | **16.9764** | **116.13** | 5.28% — TỐT NHẤT |
+| **Random Forest Regressor** | **14.0061** | **17.0351** | **116.62** | 4.99% |
+| **LightGBM Regressor** | **13.9857** | **17.0273** | **116.02** | 5.13% |
 
-*MAPE chỉ tính trên các dòng có `thuc_te > 0` (1,887/2,940 dòng); các dòng thực tế bằng 0 được đánh giá bằng MAE/RMSE.*
+*MAPE chỉ tính trên các dòng có `thuc_te > 0` (1,884/2,940 dòng); các dòng thực tế bằng 0 được đánh giá bằng MAE/RMSE.*
 
 ### 5.2. Đánh giá chi tiết theo từng kho
 
 | Mã kho | Số bản ghi Test | Lượng xuất TB/ngày | Tỷ lệ ngày xuất = 0 | MAE Baseline | MAE Ridge | MAE Random Forest | MAE LightGBM | Mô hình tốt nhất |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **DN01 (Đà Nẵng)** | 980 | 15.29 | 35.5% | 15.1087 | 14.1254 | **14.1434** | 14.0722 | Random Forest |
+| **DN01 (Đà Nẵng)** | 980 | 15.01 | 35.8% | 14.8936 | 13.9546 | **13.9580** | 13.8765 | Random Forest |
 | **HCM01 (TP.HCM)** | 980 | 14.49 | 34.6% | 13.9156 | **13.4481** | 13.4677 | 13.4824 | Ridge Regression |
 | **HN01 (Hà Nội)** | 980 | 15.58 | 37.3% | 15.4179 | **14.4890** | 14.5926 | 14.5980 | Ridge Regression |
 
@@ -87,8 +87,8 @@ Dữ liệu được trích xuất từ tập Analytical Dataset hợp nhất đ
 
 | Phân khúc ngày | Số bản ghi | Tỷ lệ (%) | MAE Baseline | MAE Ridge | MAE Random Forest | MAE LightGBM | Nhận xét phân khúc |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Ngày có nhu cầu = 0** | 1,053 | 35.82% | 15.8966 | **15.5196** | 15.6515 | 15.5561 | Các mô hình đều dự báo ~15 do lag quá khứ dương |
-| **Ngày có nhu cầu > 0** | 1,887 | 64.18% | 14.2100 | 13.1845 | **13.1842** | 13.2109 | **Cả 3 mô hình ML vượt trội, giảm >1.05 điểm MAE** |
+| **Ngày có nhu cầu = 0** | 1,056 | 35.92% | 15.8214 | **15.5236** | 15.6439 | 15.5540 | Các mô hình đều dự báo ~15 do lag quá khứ dương |
+| **Ngày có nhu cầu > 0** | 1,884 | 64.08% | 14.1375 | 13.0896 | **13.0881** | 13.1066 | **Cả 3 mô hình ML vượt trội, giảm >1.05 điểm MAE** |
 
 ---
 
@@ -96,7 +96,7 @@ Dữ liệu được trích xuất từ tập Analytical Dataset hợp nhất đ
 * **Mô hình khuyến nghị triển khai chính (Primary):** **Linear Ridge Regression**.
 * **Mô hình thử nghiệm nâng cao (Alternative/Benchmark):** **LightGBM Regressor** & **Random Forest Regressor**.
 * **Các căn cứ khoa học & thực tiễn:**
-  1. **Độ chính xác cao nhất:** Linear Ridge Regression đạt MAE thấp nhất (**14.0208**) và RMSE (**17.0896**) trên tập Test độc lập. MAPE của mô hình là **116.11%** trên các quan sát có nhu cầu dương.
+  1. **Độ chính xác cao nhất:** Linear Ridge Regression đạt MAE thấp nhất (**13.9639**) và RMSE (**16.9764**) trên tập Test độc lập. MAPE của mô hình là **116.13%** trên các quan sát có nhu cầu dương.
   2. **Hiệu năng & Tài nguyên:** Thời gian huấn luyện Ridge < 0.1 giây, dung lượng model < 15 KB. LightGBM huấn luyện < 0.5 giây, dung lượng model < 200 KB. Cả hai đều vượt trội so với Random Forest (~4 giây, ~12 MB).
   3. **Khả năng giải thích (Interpretability):** Trọng số của Ridge cho phép thủ kho hiểu rõ mức độ tác động của ngày trong tuần, ngày lễ và lượng xuất hôm trước đến kết quả dự báo.
   4. **An toàn miền giá trị:** Tích hợp `np.clip(..., 0, None)`. Trên thực tế, 100% dự báo của các mô hình ML trên tập test đều tự nhiên >= 0.

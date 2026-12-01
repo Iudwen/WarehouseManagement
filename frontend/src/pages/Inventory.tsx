@@ -3,7 +3,8 @@ import { useLocation } from 'react-router-dom';
 import { useWarehouse } from '../contexts/WarehouseContext';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
-import type { MasterData, ReceiveItemInput } from '../types';
+import type { MasterData, ReceiveItemInput, StockItem, LowStockAlert } from '../types';
+import { ConfirmModal } from '../components/ui';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -66,6 +67,12 @@ export default function Inventory() {
   const [master, setMaster] = useState<MasterData | null>(null);
   const [loadingMaster, setLoadingMaster] = useState<boolean>(true);
 
+  // Tồn kho thực tế & ngưỡng an toàn theo chi nhánh đang chọn (phục vụ cảnh báo sớm khi Xuất kho)
+  const effectiveBranch = selectedWarehouse === 'ALL' ? 'HN01' : selectedWarehouse;
+  const [stockBySku, setStockBySku] = useState<Record<string, number>>({});
+  const [thresholdBySku, setThresholdBySku] = useState<Record<string, number>>({});
+  const [shipConfirmReceipt, setShipConfirmReceipt] = useState<UnifiedReceiptItem | null>(null);
+
   // State danh sách phiếu (Dùng chung cho cả Nhập và Xuất)
   const [receipts, setReceipts] = useState<UnifiedReceiptItem[]>([]);
   const [loadingReceipts, setLoadingReceipts] = useState<boolean>(false);
@@ -120,6 +127,32 @@ export default function Inventory() {
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState('');
 
+  // Tải tồn kho thực tế + ngưỡng cảnh báo tại chi nhánh đang thao tác
+  const fetchBranchStock = async () => {
+    try {
+      const [resSum, resAlerts] = await Promise.all([
+        api.get(`/dashboard/summary?ma_kho=${effectiveBranch}`),
+        api.get(`/alerts/low-stock?ma_kho=${effectiveBranch}`),
+      ]);
+      const sumData = resSum.data?.data || resSum.data || {};
+      const stocksList: StockItem[] = sumData.stocks || sumData.san_pham || [];
+      const sMap: Record<string, number> = {};
+      stocksList.forEach((s) => {
+        sMap[s.ma_sp] = Number(s.so_luong) || 0;
+      });
+      setStockBySku(sMap);
+
+      const alertsList: LowStockAlert[] = resAlerts.data?.alerts || [];
+      const tMap: Record<string, number> = {};
+      alertsList.forEach((a) => {
+        tMap[a.ma_sp] = Number(a.ton_toi_thieu) || 15;
+      });
+      setThresholdBySku(tMap);
+    } catch (err) {
+      console.error('Lỗi tải tồn kho chi nhánh:', err);
+    }
+  };
+
   // 1. Tải danh sách phiếu (Nhập hoặc Xuất)
   const fetchReceipts = async () => {
     setLoadingReceipts(true);
@@ -155,10 +188,11 @@ export default function Inventory() {
   useEffect(() => {
     setFormHeader((prev) => ({
       ...prev,
-      ma_kho: selectedWarehouse,
-      ma_phieu: generateFrontendCode(isImport, selectedWarehouse),
+      ma_kho: effectiveBranch,
+      ma_phieu: generateFrontendCode(isImport, effectiveBranch),
     }));
-  }, [selectedWarehouse, isImport]);
+    fetchBranchStock();
+  }, [selectedWarehouse, effectiveBranch, isImport]);
 
   useEffect(() => {
     setStatus({ type: '', text: '' });
@@ -245,6 +279,35 @@ export default function Inventory() {
   const totalQuantity = lineItems.reduce((sum, item) => sum + (Number(item.so_luong) || 0), 0);
   const totalAmount = lineItems.reduce((sum, item) => sum + (Number(item.so_luong) || 0) * (Number(item.don_gia) || 0), 0);
 
+  // Kiểm tra tồn kho realtime cho từng dòng khi đang ở màn hình Xuất kho
+  const exportLineValidation = useMemo(() => {
+    const requestedTotals: Record<string, number> = {};
+    lineItems.forEach((it) => {
+      if (it.ma_sp) {
+        requestedTotals[it.ma_sp] = (requestedTotals[it.ma_sp] || 0) + (Number(it.so_luong) || 0);
+      }
+    });
+
+    let hasOverStock = false;
+    const byId: Record<
+      string,
+      { available: number; requested: number; remaining: number; threshold: number; isOverStock: boolean; isLowAfter: boolean }
+    > = {};
+
+    lineItems.forEach((it) => {
+      const available = it.ma_sp ? (stockBySku[it.ma_sp] ?? 0) : 0;
+      const requested = it.ma_sp ? (requestedTotals[it.ma_sp] || 0) : 0;
+      const threshold = it.ma_sp ? (thresholdBySku[it.ma_sp] ?? 15) : 15;
+      const isOverStock = !isImport && Boolean(it.ma_sp) && requested > available;
+      const remaining = available - requested;
+      const isLowAfter = !isImport && Boolean(it.ma_sp) && !isOverStock && remaining <= threshold;
+      if (isOverStock) hasOverStock = true;
+      byId[it.id] = { available, requested, remaining, threshold, isOverStock, isLowAfter };
+    });
+
+    return { hasOverStock, byId };
+  }, [lineItems, stockBySku, thresholdBySku, isImport]);
+
   // Xử lý tạo phiếu
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,6 +339,17 @@ export default function Inventory() {
         setStatus({ type: 'error', text: `Số lượng sản phẩm ${item.ma_sp} phải lớn hơn 0!` });
         return;
       }
+
+      if (!isImport) {
+        const avail = stockBySku[item.ma_sp] ?? 0;
+        if (item.so_luong > avail) {
+          setStatus({
+            type: 'error',
+            text: `❌ Không đủ tồn kho! Kho ${effectiveBranch} hiện chỉ còn ${avail} sản phẩm ${item.ma_sp} (bạn đang yêu cầu xuất ${item.so_luong}).`,
+          });
+          return;
+        }
+      }
     }
 
     setFormSubmitting(true);
@@ -305,10 +379,11 @@ export default function Inventory() {
       }
 
       fetchReceipts();
+      fetchBranchStock();
 
       setFormHeader((prev) => ({
         ...prev,
-        ma_phieu: generateFrontendCode(isImport, selectedWarehouse),
+        ma_phieu: generateFrontendCode(isImport, effectiveBranch),
       }));
 
       const defaultSp = master?.san_pham?.[0];
@@ -335,12 +410,12 @@ export default function Inventory() {
     if (!approveRejectModal?.receipt) return;
     setActionLoading(true);
     setActionError('');
-    const { ma_phieu } = approveRejectModal.receipt;
+    const { ma_phieu, ma_kho } = approveRejectModal.receipt;
     try {
       const endpoint = isImport
         ? `/inventory/import/${ma_phieu}/approve`
         : `/inventory/export/${ma_phieu}/approve`;
-      await api.post(endpoint);
+      await api.post(endpoint, { ma_kho });
       setStatus({
         type: 'success',
         text: `✅ Đã duyệt ${isImport ? 'phiếu nhập' : 'phiếu xuất'} ${ma_phieu} (Chuyển ĐÃ DUYỆT).`,
@@ -359,12 +434,13 @@ export default function Inventory() {
     if (!approveRejectModal?.receipt) return;
     setActionLoading(true);
     setActionError('');
-    const { ma_phieu } = approveRejectModal.receipt;
+    const { ma_phieu, ma_kho } = approveRejectModal.receipt;
     try {
       const endpoint = isImport
         ? `/inventory/import/${ma_phieu}/reject`
         : `/inventory/export/${ma_phieu}/reject`;
       await api.post(endpoint, {
+        ma_kho,
         ly_do: rejectReason.trim(),
       });
       setStatus({
@@ -413,6 +489,7 @@ export default function Inventory() {
       }
 
       const res = await api.post(`/inventory/import/${receiveModalReceipt.ma_phieu}/confirm-receive`, {
+        ma_kho: receiveModalReceipt.ma_kho,
         items: itemsPayload,
       });
 
@@ -455,6 +532,7 @@ export default function Inventory() {
     try {
       if (shortageAction === 'ACCEPT') {
         await api.post(`/inventory/import/${shortageModalReceipt.ma_phieu}/accept-shortage`, {
+          ma_kho: shortageModalReceipt.ma_kho,
           ly_do: shortageNote.trim(),
         });
         setStatus({
@@ -463,6 +541,7 @@ export default function Inventory() {
         });
       } else {
         await api.post(`/inventory/import/${shortageModalReceipt.ma_phieu}/request-supplement`, {
+          ma_kho: shortageModalReceipt.ma_kho,
           ghi_chu: shortageNote.trim(),
         });
         setStatus({
@@ -480,20 +559,28 @@ export default function Inventory() {
     }
   };
 
-  // 7. Xác nhận xuất hàng thực tế (NHAN_VIEN_KHO / ADMIN) - Xuất kho
-  const handleConfirmShip = async (receipt: UnifiedReceiptItem) => {
-    if (!window.confirm(`Xác nhận xuất hàng thực tế cho phiếu ${receipt.ma_phieu}?\nThao tác này sẽ trừ số lượng tồn kho chi nhánh và ghi sổ cái stock_ledger.`)) {
-      return;
-    }
+  // 7. Mở modal xác nhận xuất hàng thực tế (NHAN_VIEN_KHO / ADMIN) - Xuất kho
+  const handleConfirmShip = (receipt: UnifiedReceiptItem) => {
+    setShipConfirmReceipt(receipt);
+  };
+
+  const executeConfirmShip = async () => {
+    if (!shipConfirmReceipt) return;
+    const receipt = shipConfirmReceipt;
     setActionLoading(true);
     try {
-      await api.post(`/inventory/export/${receipt.ma_phieu}/confirm-ship`);
+      await api.post(`/inventory/export/${receipt.ma_phieu}/confirm-ship`, {
+        ma_kho: receipt.ma_kho,
+      });
       setStatus({
         type: 'success',
         text: `✅ Phiếu xuất kho ${receipt.ma_phieu} đã được xuất hàng thành công (DA_XUAT). Đã trừ tồn kho và ghi sổ cái!`,
       });
+      setShipConfirmReceipt(null);
       fetchReceipts();
+      fetchBranchStock();
     } catch (err: any) {
+      setShipConfirmReceipt(null);
       setStatus({
         type: 'error',
         text: `❌ Lỗi xuất hàng: ${err.response?.data?.message || err.message}`,
@@ -554,19 +641,28 @@ export default function Inventory() {
         </div>
       </div>
 
+      {/* Floating Toast thông báo nổi — luôn nhìn thấy kể cả khi cuộn xuống bảng */}
       {status.text && (
         <div
-          className={`p-4 rounded-xl border text-xs flex items-center justify-between shadow-xs transition-all ${
+          className={`fixed top-20 right-6 z-50 max-w-md p-4 rounded-2xl border-2 text-xs flex items-start justify-between gap-3 shadow-2xl transition-all ${
             status.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
+              ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+              : 'bg-rose-50 border-rose-400 text-rose-900'
           }`}
         >
-          <div className="flex items-center gap-2">
-            {status.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-            <span className="font-semibold">{status.text}</span>
+          <div className="flex items-start gap-2.5">
+            {status.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <span className="font-bold leading-relaxed">{status.text}</span>
           </div>
-          <button onClick={() => setStatus({ type: '', text: '' })} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setStatus({ type: '', text: '' })}
+            className="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer shrink-0"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -664,59 +760,105 @@ export default function Inventory() {
               </button>
             </div>
 
-            <div className="space-y-2">
-              {lineItems.map((item, idx) => (
-                <div key={item.id} className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  <span className="text-xs font-mono font-bold text-slate-400 w-5 text-center">
-                    #{idx + 1}
-                  </span>
-
-                  <div className="flex-1">
-                    <select
-                      className="w-full border border-slate-300 p-2 rounded-lg text-xs bg-white focus:outline-blue-500 font-medium"
-                      value={item.ma_sp}
-                      disabled={loadingMaster}
-                      onChange={(e) => handleItemProductChange(item.id, e.target.value)}
-                    >
-                      {master?.san_pham.map((sp) => (
-                        <option key={sp.ma_sp} value={sp.ma_sp}>
-                          {sp.ten_sp} ({sp.ma_sp}) - Đơn vị: {sp.don_vi}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="w-28">
-                    <input
-                      type="number"
-                      min="1"
-                      placeholder="Số lượng"
-                      className="w-full border border-slate-300 p-2 rounded-lg text-xs bg-white text-right font-mono font-bold focus:outline-blue-500"
-                      value={item.so_luong}
-                      onChange={(e) => handleItemQtyChange(item.id, parseInt(e.target.value, 10) || 1)}
-                    />
-                  </div>
-
-                  <div className="w-36">
-                    <div className="w-full bg-slate-100 border border-slate-200 p-2 rounded-lg text-xs text-right font-mono font-semibold text-slate-700">
-                      {Number(item.don_gia).toLocaleString('vi-VN')} đ
-                    </div>
-                  </div>
-
-                  <div className="w-40 text-right font-mono font-bold text-xs text-slate-800 pr-2">
-                    {(Number(item.so_luong) * Number(item.don_gia)).toLocaleString('vi-VN')} đ
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveLineItem(item.id)}
-                    disabled={lineItems.length <= 1}
-                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 cursor-pointer"
+            <div className="space-y-2.5">
+              {lineItems.map((item, idx) => {
+                const v = exportLineValidation.byId[item.id];
+                const spObj = master?.san_pham.find((s) => s.ma_sp === item.ma_sp);
+                const donVi = spObj?.don_vi || 'SP';
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-xl border transition-all space-y-2 ${
+                      v?.isOverStock
+                        ? 'bg-rose-50/70 border-rose-300'
+                        : v?.isLowAfter
+                        ? 'bg-amber-50/60 border-amber-300'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-mono font-bold text-slate-400 w-5 text-center">
+                        #{idx + 1}
+                      </span>
+
+                      <div className="flex-1">
+                        <select
+                          className="w-full border border-slate-300 p-2 rounded-lg text-xs bg-white focus:outline-blue-500 font-medium"
+                          value={item.ma_sp}
+                          disabled={loadingMaster}
+                          onChange={(e) => handleItemProductChange(item.id, e.target.value)}
+                        >
+                          {master?.san_pham.map((sp) => {
+                            const avail = stockBySku[sp.ma_sp] ?? 0;
+                            return (
+                              <option key={sp.ma_sp} value={sp.ma_sp}>
+                                {sp.ten_sp} ({sp.ma_sp}) — ĐVT: {sp.don_vi}
+                                {!isImport ? ` [Tồn ${effectiveBranch}: ${avail}]` : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+
+                      <div className="w-28">
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="Số lượng"
+                          className={`w-full border p-2 rounded-lg text-xs bg-white text-right font-mono font-bold focus:outline-blue-500 ${
+                            v?.isOverStock
+                              ? 'border-rose-500 text-rose-700 ring-2 ring-rose-500/20'
+                              : 'border-slate-300'
+                          }`}
+                          value={item.so_luong}
+                          onChange={(e) => handleItemQtyChange(item.id, parseInt(e.target.value, 10) || 1)}
+                        />
+                      </div>
+
+                      <div className="w-36">
+                        <div className="w-full bg-slate-100 border border-slate-200 p-2 rounded-lg text-xs text-right font-mono font-semibold text-slate-700">
+                          {Number(item.don_gia).toLocaleString('vi-VN')} đ
+                        </div>
+                      </div>
+
+                      <div className="w-40 text-right font-mono font-bold text-xs text-slate-800 pr-2">
+                        {(Number(item.so_luong) * Number(item.don_gia)).toLocaleString('vi-VN')} đ
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveLineItem(item.id)}
+                        disabled={lineItems.length <= 1}
+                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Cảnh báo tồn kho trực tiếp dưới dòng sản phẩm (chỉ hiện ở Xuất Kho) */}
+                    {!isImport && item.ma_sp && v?.isOverStock && (
+                      <div className="ml-8 flex items-center gap-2 text-[11px] font-bold text-rose-700 bg-rose-100/80 border border-rose-200 px-3 py-1.5 rounded-lg">
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span>
+                          Kho {effectiveBranch} không đủ tồn! Hiện chỉ còn{' '}
+                          <strong className="font-mono">{v.available.toLocaleString()} {donVi}</strong> — vượt quá{' '}
+                          <strong className="font-mono">{(v.requested - v.available).toLocaleString()} {donVi}</strong>. Không thể xuất vượt tồn kho.
+                        </span>
+                      </div>
+                    )}
+
+                    {!isImport && item.ma_sp && v?.isLowAfter && (
+                      <div className="ml-8 flex items-center gap-2 text-[11px] font-semibold text-amber-800 bg-amber-100/80 border border-amber-200 px-3 py-1.5 rounded-lg">
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>
+                          Cảnh báo sắp hết hàng: Sau khi xuất sẽ còn{' '}
+                          <strong className="font-mono">{v.remaining.toLocaleString()} {donVi}</strong> (dưới ngưỡng an toàn {v.threshold} {donVi}). Vẫn cho phép xuất.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="flex justify-between items-center p-3 bg-slate-100/70 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">
@@ -731,9 +873,9 @@ export default function Inventory() {
             </span>
             <button
               type="submit"
-              disabled={formSubmitting || !isNhanVienKho}
+              disabled={formSubmitting || !isNhanVienKho || exportLineValidation.hasOverStock}
               className={`flex items-center gap-2 px-6 py-2.5 rounded-lg font-bold text-white text-xs shadow-md transition-all cursor-pointer ${
-                formSubmitting || !isNhanVienKho
+                formSubmitting || !isNhanVienKho || exportLineValidation.hasOverStock
                   ? 'bg-slate-400 cursor-not-allowed'
                   : isImport
                   ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/20'
@@ -741,7 +883,15 @@ export default function Inventory() {
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>{formSubmitting ? 'Đang gửi...' : isImport ? 'Gửi Yêu Cầu Nhập Kho' : 'Gửi Yêu Cầu Xuất Kho'}</span>
+              <span>
+                {formSubmitting
+                  ? 'Đang gửi...'
+                  : exportLineValidation.hasOverStock
+                  ? 'Vượt quá tồn kho khả dụng'
+                  : isImport
+                  ? 'Gửi Yêu Cầu Nhập Kho'
+                  : 'Gửi Yêu Cầu Xuất Kho'}
+              </span>
             </button>
           </div>
         </form>
@@ -1322,6 +1472,33 @@ export default function Inventory() {
           </div>
         </div>
       )}
+      {/* MODAL 5: XÁC NHẬN XUẤT HÀNG THỰC TẾ (THAY WINDOW.CONFIRM) */}
+      <ConfirmModal
+        isOpen={Boolean(shipConfirmReceipt)}
+        onClose={() => setShipConfirmReceipt(null)}
+        onConfirm={executeConfirmShip}
+        loading={actionLoading}
+        variant="primary"
+        title="Xác nhận xuất hàng thực tế"
+        confirmLabel="Xác nhận xuất kho"
+        message={
+          shipConfirmReceipt && (
+            <div>
+              Xác nhận xuất hàng thực tế cho phiếu{' '}
+              <strong className="font-mono text-blue-700">{shipConfirmReceipt.ma_phieu}</strong>? Thao tác này sẽ trừ tồn kho chi nhánh, đồng bộ ô kệ và ghi sổ cái <code className="font-mono">stock_ledger</code>.
+            </div>
+          )
+        }
+        details={
+          shipConfirmReceipt && (
+            <div className="space-y-1 text-[11px]">
+              <div>Kho xuất: <strong>{shipConfirmReceipt.ma_kho}</strong></div>
+              <div>Tổng số lượng: <strong>{shipConfirmReceipt.tong_so_luong.toLocaleString('vi-VN')} SP</strong></div>
+              <div>Tổng giá trị: <strong>{shipConfirmReceipt.tong_tien.toLocaleString('vi-VN')} đ</strong></div>
+            </div>
+          )
+        }
+      />
     </div>
   );
 }

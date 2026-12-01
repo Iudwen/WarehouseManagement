@@ -1,11 +1,14 @@
 import json
 import unittest
+import sys
 import numpy as np
 import pandas as pd
 from pathlib import Path
 import joblib
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 GOLD_DIR = BASE_DIR / "data_mining" / "datasets" / "gold"
 ABC_XYZ_FILE = GOLD_DIR / "abc_xyz_analysis.json"
 MARKET_BASKET_FILE = GOLD_DIR / "market_basket_rules.json"

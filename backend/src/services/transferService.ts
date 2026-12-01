@@ -56,6 +56,20 @@ export const processTransfer = async (
     throw new Error('Số lượng điều chuyển phải lớn hơn 0');
   }
 
+  // Kiểm tra sớm tồn kho tại Node kho xuất trước khi tạo phiếu điều chuyển
+  const sourceNodePool = getDbPool(payload.kho_xuat);
+  const stockRes = await sourceNodePool.query(
+    `SELECT so_luong FROM ton_kho WHERE ma_kho = $1 AND ma_sp = $2`,
+    [payload.kho_xuat, payload.ma_sp]
+  );
+  const availableStock = Number(stockRes.rows[0]?.so_luong ?? 0);
+  if (availableStock < Number(payload.so_luong)) {
+    throw new Error(
+      `Kho xuất ${payload.kho_xuat} không đủ tồn kho cho sản phẩm ${payload.ma_sp} ` +
+      `(Hiện có: ${availableStock}, Yêu cầu chuyển: ${payload.so_luong}).`
+    );
+  }
+
   return createTransfer(pool, {
     ma_phieu_dc: payload.ma_phieu_dc,
     kho_xuat: payload.kho_xuat,
@@ -69,13 +83,14 @@ export const processTransfer = async (
 export const approveTransfer = async (
   maPhieuDc: string,
   maNguoiDuyet?: string,
-  maKhoContext?: string
+  maKhoContext?: string,
+  isAdmin: boolean = false
 ) => {
   if (!maNguoiDuyet) {
     throw new Error('Không xác định được người duyệt');
   }
 
-  if (!maKhoContext || maKhoContext === 'CENTRAL') {
+  if (!isAdmin && (!maKhoContext || maKhoContext === 'CENTRAL')) {
     throw new Error(
       'Người duyệt phải thuộc một kho chi nhánh'
     );
@@ -95,8 +110,9 @@ export const approveTransfer = async (
   }
 
   if (
+    !isAdmin &&
     transfer.kho_xuat.trim().toUpperCase() !==
-    maKhoContext.trim().toUpperCase()
+      (maKhoContext || '').trim().toUpperCase()
   ) {
     throw new Error(
       'Bạn không có quyền duyệt phiếu của kho khác'
@@ -140,7 +156,8 @@ export const approveTransfer = async (
 export const shipTransfer = async (
   maPhieuDc: string,
   maNguoiThucHien?: string,
-  maKhoContext?: string
+  maKhoContext?: string,
+  isAdmin: boolean = false
 ) => {
   if (!maNguoiThucHien) {
     throw new Error(
@@ -148,7 +165,7 @@ export const shipTransfer = async (
     );
   }
 
-  if (!maKhoContext || maKhoContext === 'CENTRAL') {
+  if (!isAdmin && (!maKhoContext || maKhoContext === 'CENTRAL')) {
     throw new Error(
       'Nhân viên xuất hàng phải thuộc kho chi nhánh'
     );
@@ -168,8 +185,9 @@ export const shipTransfer = async (
   }
 
   if (
+    !isAdmin &&
     transfer.kho_xuat.trim().toUpperCase() !==
-    maKhoContext.trim().toUpperCase()
+      (maKhoContext || '').trim().toUpperCase()
   ) {
     throw new Error(
       'Bạn không thuộc kho xuất của phiếu này'
@@ -220,7 +238,8 @@ export const shipTransfer = async (
 export const receiveTransfer = async (
   maPhieuDc: string,
   maNguoiThucHien?: string,
-  maKhoContext?: string
+  maKhoContext?: string,
+  isAdmin: boolean = false
 ) => {
   if (!maNguoiThucHien) {
     throw new Error(
@@ -228,7 +247,7 @@ export const receiveTransfer = async (
     );
   }
 
-  if (!maKhoContext || maKhoContext === 'CENTRAL') {
+  if (!isAdmin && (!maKhoContext || maKhoContext === 'CENTRAL')) {
     throw new Error(
       'Nhân viên nhận hàng phải thuộc kho chi nhánh'
     );
@@ -248,8 +267,9 @@ export const receiveTransfer = async (
   }
 
   if (
+    !isAdmin &&
     transfer.kho_nhap.trim().toUpperCase() !==
-    maKhoContext.trim().toUpperCase()
+      (maKhoContext || '').trim().toUpperCase()
   ) {
     throw new Error(
       'Bạn không thuộc kho nhập của phiếu này'
@@ -297,13 +317,14 @@ export const receiveTransfer = async (
 export const confirmSourceTransfer = async (
   maPhieuDc: string,
   maNguoiDung?: string,
-  maKhoContext?: string
+  maKhoContext?: string,
+  isAdmin: boolean = false
 ) => {
   if (!maNguoiDung) {
     throw new Error('Không xác định được người xác nhận');
   }
 
-  if (!maKhoContext || maKhoContext === 'CENTRAL') {
+  if (!isAdmin && (!maKhoContext || maKhoContext === 'CENTRAL')) {
     throw new Error(
       'Người xác nhận phải thuộc một kho chi nhánh'
     );
@@ -323,8 +344,9 @@ export const confirmSourceTransfer = async (
   }
 
   if (
+    !isAdmin &&
     saga.kho_xuat.trim().toUpperCase() !==
-    maKhoContext.trim().toUpperCase()
+      (maKhoContext || '').trim().toUpperCase()
   ) {
     throw new Error(
       'Bạn không thuộc kho xuất của phiếu này'

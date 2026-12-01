@@ -9,13 +9,19 @@
     "worker": "ts-node src/workers/outboxWorker.ts",
     "worker:all": "ts-node src/workers/outboxWorker.ts --all-nodes",
     "worker:once": "ts-node src/workers/outboxWorker.ts --once",
-    "test": "node tests/test_unit_source_confirm.js && node tests/test_relay_without_created_after.js && node tests/test_outbox_pipeline_verification.js && node tests/test_data_mining_service.js && node tests/test_io_statistics.js",
-    "test:io": "node tests/test_io_statistics.js",
-    "test:mining": "node tests/test_data_mining_service.js",
-    "test:relay": "node tests/test_relay_without_created_after.js",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:api": "vitest run tests/api",
+    "test:saga": "vitest run tests/saga",
+    "test:concurrency": "vitest run tests/concurrency",
+    "test:load": "vitest run tests/load",
+    "test:mining": "py ../data_mining/tests/test_data_mining_suite.py",
+    "test:mining:all": "py ../data_mining/tests/test_data_mining_suite.py && py ../data_mining/tests/test_decision_support_suite.py && py ../data_mining/tests/test_lakehouse_time_travel.py && py ../data_mining/tests/test_mlops_automation.py",
+    "test:all": "vitest run",
     "test:pipeline": "node tests/test_outbox_pipeline_verification.js",
-    "test:unit": "node tests/test_unit_source_confirm.js",
+    "test:legacy": "node tests/test_unit_source_confirm.js && node tests/test_outbox_pipeline_verification.js",
     "test:kafka": "ts-node tests/test_kafka_suite.ts"
+
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -38,9 +44,12 @@
     "@types/jsonwebtoken": "^9.0.6",
     "@types/node": "^20.14.9",
     "@types/pg": "^8.11.6",
+    "@types/supertest": "^7.2.1",
     "@types/swagger-ui-express": "^4.1.8",
     "@types/yamljs": "^0.2.34",
+    "supertest": "^7.3.2",
     "ts-node-dev": "^2.0.0",
-    "typescript": "^5.5.2"
+    "typescript": "^5.5.2",
+    "vitest": "^4.1.12"
   }
 }

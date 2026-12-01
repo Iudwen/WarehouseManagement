@@ -94,9 +94,13 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Warehouse Backend running on port ${PORT}`);
-  if (process.env.BACKUP_SCHEDULE_ENABLED !== 'false') {
-    backupScheduler.start();
-  }
-});
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`🚀 Warehouse Backend running on port ${PORT}`);
+    if (process.env.BACKUP_SCHEDULE_ENABLED !== 'false') {
+      backupScheduler.start();
+    }
+  });
+}
+
+export default app;
