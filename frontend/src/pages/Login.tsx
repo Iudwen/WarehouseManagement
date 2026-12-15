@@ -7,7 +7,7 @@ import logoKho from '../assets/logo_kho_da_chi_nhanh.png';
 
 export default function Login() {
   const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('123456');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const { login } = useAuth();
@@ -16,11 +16,18 @@ export default function Login() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
+
+    const trimmedUsername = username.trim();
+    if (!trimmedUsername || !password.trim()) {
+      setErrorMessage('Vui lòng nhập đầy đủ tài khoản và mật khẩu hợp lệ (không chỉ chứa khoảng trắng).');
+      return;
+    }
+
     setLoading(true);
 
     try {
       const response = await api.post<LoginResponse>('/auth/login', {
-        username: username.trim(),
+        username: trimmedUsername,
         password,
       });
 
@@ -98,6 +105,7 @@ export default function Login() {
             className="w-full border border-slate-300 p-2 rounded focus:outline-blue-500 text-slate-800 disabled:bg-slate-100"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            placeholder="Nhập mật khẩu"
           />
         </div>
         <button

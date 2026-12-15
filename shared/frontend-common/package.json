@@ -1,0 +1,14 @@
+{
+  "name": "@warehouse/frontend-common",
+  "private": true,
+  "version": "1.0.0",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "lucide-react": ">=0",
+    "react": ">=19",
+    "react-router-dom": ">=7"
+  }
+}

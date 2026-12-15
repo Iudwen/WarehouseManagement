@@ -148,6 +148,10 @@ export default function DemandForecast() {
   const [selectedSp, setSelectedSp] = useState<string>('ALL');
   const [fromDate, setFromDate] = useState<string>('2026-08-01');
   const [toDate, setToDate] = useState<string>('2026-09-18');
+  const isInvalidDateRange = Boolean(fromDate && toDate && fromDate > toDate);
+  const dateRangeError = isInvalidDateRange
+    ? 'Khoảng ngày không hợp lệ: Ngày bắt đầu không được lớn hơn ngày kết thúc.'
+    : null;
   const [currentPage, setCurrentPage] = useState<number>(1);
   const { selectedWarehouse } = useWarehouse();
   const [activePillar, setActivePillar] = useState<'lakehouse' | 'mining' | 'forecasting' | 'dss'>('lakehouse');
@@ -268,6 +272,9 @@ export default function DemandForecast() {
 
   // 2. Tải bảng dữ liệu dự báo chi tiết (hỗ trợ phân trang)
   const fetchTableData = async () => {
+    if (fromDate && toDate && fromDate > toDate) {
+      return;
+    }
     setTableLoading(true);
     try {
       const res = await api.get('/data-mining/forecast-results', {
@@ -301,6 +308,9 @@ export default function DemandForecast() {
   };
 
   useEffect(() => {
+    if (fromDate && toDate && fromDate > toDate) {
+      return;
+    }
     fetchAllData();
   }, [selectedKho, selectedSp, fromDate, toDate]);
 
@@ -443,11 +453,12 @@ export default function DemandForecast() {
           </button>
           <button
             onClick={() => {
+              if (isInvalidDateRange) return;
               fetchAllData();
               fetchTableData();
             }}
-            disabled={loading}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+            disabled={loading || isInvalidDateRange}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Đồng bộ Dữ liệu
@@ -747,31 +758,43 @@ export default function DemandForecast() {
             </div>
 
             {/* Gộp khung thời gian thành 1 dải Date Range liền mạch */}
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-700 font-mono">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <input
-                type="date"
-                value={fromDate}
-                min="2026-08-01"
-                max="2026-09-18"
-                onChange={(e) => {
-                  setFromDate(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="bg-transparent outline-none text-slate-800 font-medium cursor-pointer"
-              />
-              <span className="text-slate-400 font-bold">→</span>
-              <input
-                type="date"
-                value={toDate}
-                min="2026-08-01"
-                max="2026-09-18"
-                onChange={(e) => {
-                  setToDate(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="bg-transparent outline-none text-slate-800 font-medium cursor-pointer"
-              />
+            <div className="flex flex-col gap-1">
+              <div
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs text-slate-700 font-mono border ${
+                  isInvalidDateRange ? 'bg-rose-50/70 border-rose-300' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <Calendar className={`w-3.5 h-3.5 shrink-0 ${isInvalidDateRange ? 'text-rose-500' : 'text-slate-400'}`} />
+                <input
+                  type="date"
+                  value={fromDate}
+                  min="2026-08-01"
+                  max="2026-09-18"
+                  onChange={(e) => {
+                    setFromDate(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="bg-transparent outline-none text-slate-800 font-medium cursor-pointer"
+                />
+                <span className="text-slate-400 font-bold">→</span>
+                <input
+                  type="date"
+                  value={toDate}
+                  min="2026-08-01"
+                  max="2026-09-18"
+                  onChange={(e) => {
+                    setToDate(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="bg-transparent outline-none text-slate-800 font-medium cursor-pointer"
+                />
+              </div>
+              {dateRangeError && (
+                <span className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                  <AlertCircle className="w-3 h-3 shrink-0" />
+                  {dateRangeError}
+                </span>
+              )}
             </div>
           </div>
 
@@ -779,10 +802,12 @@ export default function DemandForecast() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
+                if (isInvalidDateRange) return;
                 fetchTableData();
                 fetchAllData();
               }}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer active:scale-95"
+              disabled={isInvalidDateRange}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Filter className="w-3 h-3" />
               Áp dụng

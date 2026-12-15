@@ -23,6 +23,7 @@ export const pools: Record<string, Pool> = {
     host: process.env.POSTGRES_HOST_HN || 'localhost',
     port: Number(process.env.POSTGRES_PORT_HN) || 5433,
     database: process.env.POSTGRES_DB_HN || 'warehouse_hn',
+    connectionTimeoutMillis: 2500,
   }),
   DN: new Pool({
     user: process.env.POSTGRES_USER || 'admin',
@@ -30,6 +31,7 @@ export const pools: Record<string, Pool> = {
     host: process.env.POSTGRES_HOST_DN || 'localhost',
     port: Number(process.env.POSTGRES_PORT_DN) || 5434,
     database: process.env.POSTGRES_DB_DN || 'warehouse_dn',
+    connectionTimeoutMillis: 2500,
   }),
   HCM: new Pool({
     user: process.env.POSTGRES_USER || 'admin',
@@ -37,6 +39,7 @@ export const pools: Record<string, Pool> = {
     host: process.env.POSTGRES_HOST_HCM || 'localhost',
     port: Number(process.env.POSTGRES_PORT_HCM) || 5435,
     database: process.env.POSTGRES_DB_HCM || 'warehouse_hcm',
+    connectionTimeoutMillis: 2500,
   }),
   CENTRAL: new Pool({
     user: process.env.POSTGRES_USER || 'admin',
@@ -44,8 +47,21 @@ export const pools: Record<string, Pool> = {
     host: process.env.POSTGRES_HOST_CENTRAL || 'localhost',
     port: Number(process.env.POSTGRES_PORT_CENTRAL) || 5436,
     database: process.env.POSTGRES_DB_CENTRAL || 'warehouse_central',
+    connectionTimeoutMillis: 2500,
   }),
 };
+
+// Ngăn tiến trình Backend bị crash khi một node PostgreSQL từ xa bị dừng/restart (mã 57P01 / ECONNRESET)
+for (const [nodeName, pool] of Object.entries(pools)) {
+  pool.on('error', (err) => {
+    console.warn(`⚠️ [PostgreSQL Pool ${nodeName}] Ngắt kết nối client nhàn rỗi:`, err.message);
+  });
+  pool.on('connect', (client) => {
+    client.on('error', (err) => {
+      console.warn(`⚠️ [PostgreSQL Client ${nodeName}] Lỗi kết nối client đang hoạt động:`, err.message);
+    });
+  });
+}
 
 /**
  * Lấy Database Connection Pool dựa trên Mã Kho truyền vào.

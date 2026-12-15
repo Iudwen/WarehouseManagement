@@ -30,26 +30,28 @@ export const getLowStockAlerts = async (ma_kho?: string): Promise<LowStockAlert[
 
   const alerts: LowStockAlert[] = [];
 
-  for (const node of targetNodes) {
-    try {
-      const pool = getDbPool(node);
-      const res = await pool.query(`
-        SELECT t.ma_kho, k.ten_kho, t.ma_sp, sp.ten_sp, t.so_luong, sp.ton_toi_thieu, sp.ton_an_toan,
-          CASE 
-            WHEN t.so_luong <= sp.ton_toi_thieu THEN 'CRITICAL'
-            ELSE 'WARNING'
-          END as muc_do
-        FROM ton_kho t
-        JOIN san_pham sp ON t.ma_sp = sp.ma_sp
-        JOIN kho k ON t.ma_kho = k.ma_kho
-        WHERE t.so_luong <= sp.ton_an_toan
-        ORDER BY t.so_luong ASC
-      `);
-      alerts.push(...res.rows);
-    } catch (err) {
-      console.error(`Không thể quét cảnh báo tại Node ${node}:`, err);
-    }
-  }
+  await Promise.all(
+    targetNodes.map(async (node) => {
+      try {
+        const pool = getDbPool(node);
+        const res = await pool.query(`
+          SELECT t.ma_kho, k.ten_kho, t.ma_sp, sp.ten_sp, t.so_luong, sp.ton_toi_thieu, sp.ton_an_toan,
+            CASE 
+              WHEN t.so_luong <= sp.ton_toi_thieu THEN 'CRITICAL'
+              ELSE 'WARNING'
+            END as muc_do
+          FROM ton_kho t
+          JOIN san_pham sp ON t.ma_sp = sp.ma_sp
+          JOIN kho k ON t.ma_kho = k.ma_kho
+          WHERE t.so_luong <= sp.ton_an_toan
+          ORDER BY t.so_luong ASC
+        `);
+        alerts.push(...res.rows);
+      } catch (err: any) {
+        console.warn(`⚠️ Không thể quét cảnh báo tại Node ${node}:`, err?.message || err);
+      }
+    })
+  );
 
   return alerts;
 };

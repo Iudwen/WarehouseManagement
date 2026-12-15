@@ -60,6 +60,7 @@ export default function StockCatalog() {
 
   const [stocks, setStocks] = useState<StockItem[]>([]);
   const [alerts, setAlerts] = useState<LowStockAlert[]>([]);
+  const [offlineNodes, setOfflineNodes] = useState<string[]>([]);
   const [master, setMaster] = useState<MasterData | null>(null);
   const [binsMap, setBinsMap] = useState<Record<string, StorageBinItem>>({});
   const [loading, setLoading] = useState<boolean>(true);
@@ -86,6 +87,7 @@ export default function StockCatalog() {
 
       const sumData = resSummary.data?.data || resSummary.data || {};
       setStocks(sumData.stocks || sumData.san_pham || []);
+      setOfflineNodes(Array.isArray(sumData.offline_nodes) ? sumData.offline_nodes : []);
       setAlerts(resAlerts.data?.alerts || []);
       setMaster(resMaster.data?.data || null);
 
@@ -287,6 +289,17 @@ export default function StockCatalog() {
           </div>
         }
       />
+
+      {offlineNodes.length > 0 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 text-xs font-medium shadow-2xs">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>
+              <strong>Không kết nối được tới chi nhánh: {offlineNodes.join(', ')}</strong> (máy nhánh đang tắt hoặc mất kết nối LAN/VPN). Dữ liệu các chi nhánh trực tuyến còn lại vẫn hiển thị bình thường.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* 2. Top KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

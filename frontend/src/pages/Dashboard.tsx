@@ -52,6 +52,7 @@ export default function Dashboard() {
   // State tồn kho realtime
   const [stocks, setStocks] = useState<StockItem[]>([]);
   const [alerts, setAlerts] = useState<LowStockAlert[]>([]);
+  const [offlineNodes, setOfflineNodes] = useState<string[]>([]);
   const [pendingImports, setPendingImports] = useState<number>(0);
   const [pendingExports, setPendingExports] = useState<number>(0);
   const [loadingStocks, setLoadingStocks] = useState(true);
@@ -64,6 +65,7 @@ export default function Dashboard() {
   const [granularity, setGranularity] = useState<'day' | 'month'>('month');
   const [fromDate, setFromDate] = useState<string>('2025-10-01');
   const [toDate, setToDate] = useState<string>('2026-10-31');
+  const isInvalidDateRange = Boolean(fromDate && toDate && fromDate > toDate);
   const [ioData, setIoData] = useState<IOStatisticsData | null>(null);
   const [loadingIo, setLoadingIo] = useState(false);
   const [ioError, setIoError] = useState<string | null>(null);
@@ -93,6 +95,7 @@ export default function Dashboard() {
 
       const sumData = resSummary.data.data || resSummary.data;
       setStocks(sumData.stocks || sumData.san_pham || []);
+      setOfflineNodes(Array.isArray(sumData.offline_nodes) ? sumData.offline_nodes : []);
       setAlerts(resAlerts.data.alerts || []);
       setPendingImports(Number(sumData.pending_imports ?? 0));
       setPendingExports(Number(sumData.pending_exports ?? 0));
@@ -105,6 +108,12 @@ export default function Dashboard() {
 
   // Tải thống kê nhập xuất
   const fetchIOStatistics = async () => {
+    if (fromDate && toDate && fromDate > toDate) {
+      setIoError('Khoảng ngày không hợp lệ: Ngày bắt đầu không được lớn hơn ngày kết thúc.');
+      setLoadingIo(false);
+      return;
+    }
+
     setLoadingIo(true);
     setIoError(null);
     try {
@@ -264,6 +273,17 @@ export default function Dashboard() {
           </button>
         }
       />
+
+      {offlineNodes.length > 0 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 text-xs font-medium shadow-2xs">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>
+              <strong>Không kết nối được tới chi nhánh: {offlineNodes.join(', ')}</strong> (máy nhánh đang tắt hoặc mất kết nối LAN/VPN). Các chi nhánh trực tuyến vẫn hoạt động bình thường.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* 2. Top 4 Operational KPI StatCards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -524,21 +544,25 @@ export default function Dashboard() {
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="bg-white px-3 py-1 rounded-lg border border-slate-300 font-mono text-slate-800 text-xs shadow-2xs focus:outline-blue-500"
+                className={`bg-white px-3 py-1 rounded-lg border font-mono text-slate-800 text-xs shadow-2xs focus:outline-blue-500 ${
+                  isInvalidDateRange ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
+                }`}
               />
               <span className="text-slate-400">Đến</span>
               <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="bg-white px-3 py-1 rounded-lg border border-slate-300 font-mono text-slate-800 text-xs shadow-2xs focus:outline-blue-500"
+                className={`bg-white px-3 py-1 rounded-lg border font-mono text-slate-800 text-xs shadow-2xs focus:outline-blue-500 ${
+                  isInvalidDateRange ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
+                }`}
               />
             </div>
 
             <button
               onClick={fetchIOStatistics}
-              disabled={loadingIo}
-              className="ml-auto px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+              disabled={loadingIo || isInvalidDateRange}
+              className="ml-auto px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Filter className="w-3.5 h-3.5" />
               Áp Dụng Lọc

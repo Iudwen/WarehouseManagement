@@ -1,0 +1,122 @@
+services:
+  central-postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB_CENTRAL:-warehouse_central}
+    ports:
+      - "${POSTGRES_PORT_CENTRAL:-5436}:5432"
+    volumes:
+      - ../../data_center/central_database/01_create_database.sql:/docker-entrypoint-initdb.d/01_create_database.sql:ro
+      - ../../data_center/central_database/02_create_tables.sql:/docker-entrypoint-initdb.d/02_create_tables.sql:ro
+      - ../../data_center/central_database/03_create_constraints.sql:/docker-entrypoint-initdb.d/03_create_constraints.sql:ro
+      - ../../data_center/central_database/03_add_processed_payload.sql:/docker-entrypoint-initdb.d/04_add_processed_payload.sql:ro
+      - ../../data_center/central_database/04_create_views.sql:/docker-entrypoint-initdb.d/05_create_views.sql:ro
+      - ../../data_center/central_database/05_create_indexes.sql:/docker-entrypoint-initdb.d/06_create_indexes.sql:ro
+      - ../../data_center/central_database/06_create_saga_monitoring.sql:/docker-entrypoint-initdb.d/07_create_saga_monitoring.sql:ro
+      - ../../data_center/central_database/07_create_saga_views.sql:/docker-entrypoint-initdb.d/08_create_saga_views.sql:ro
+      - ../../data_center/central_database/07_saga_procedures.sql:/docker-entrypoint-initdb.d/09_saga_procedures.sql:ro
+      - ../../data_center/central_database/08_seed_data.sql:/docker-entrypoint-initdb.d/10_seed_data.sql:ro
+      - warehouse_central_postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  central-backend:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.backend
+      args:
+        APP_DIR: central/backend
+    restart: unless-stopped
+    environment:
+      PORT: 5000
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_HOST_CENTRAL: central-postgres
+      POSTGRES_PORT_CENTRAL: 5432
+      POSTGRES_DB_CENTRAL: ${POSTGRES_DB_CENTRAL:-warehouse_central}
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?Set JWT_PRIVATE_KEY}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY}
+      JWT_ISSUER: ${JWT_ISSUER:-warehouse-central}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-warehouse-nodes}
+      HANOI_API_URL: ${HANOI_API_URL:-http://host.docker.internal:5001}
+      DANANG_API_URL: ${DANANG_API_URL:-http://host.docker.internal:5002}
+      HOCHIMINH_API_URL: ${HOCHIMINH_API_URL:-http://host.docker.internal:5003}
+      INTERNAL_API_TIMEOUT_MS: ${INTERNAL_API_TIMEOUT_MS:-5000}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-host.docker.internal:9094}
+      KAFKA_CLIENT_ID: warehouse-central
+      MONGO_URI: ${MONGO_URI:-mongodb://root:${MONGO_ROOT_PASSWORD:-root}@host.docker.internal:27018/warehouse_events?authSource=admin}
+      MONGO_DATABASE: ${MONGO_DATABASE:-warehouse_events}
+      DATA_MINING_DIR: /data_mining
+      DATA_LAKE_DIR: /data_center/data_lake
+      BACKUP_BASE_DIR: /backups
+      PG_DUMP_PATH: pg_dump
+      PG_RESTORE_PATH: pg_restore
+    ports:
+      - "${CENTRAL_API_PORT:-5000}:5000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ../../data_mining:/data_mining
+      - ../../data_center/etl:/data_center/etl:ro
+      - ../../data_center/data_lake:/data_center/data_lake
+      - warehouse_central_backups:/backups
+    depends_on:
+      central-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  central-event-consumer:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.backend
+      args:
+        APP_DIR: central/backend
+    command: ["node", "dist/workers/eventConsumer.js"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_HOST_CENTRAL: central-postgres
+      POSTGRES_PORT_CENTRAL: 5432
+      POSTGRES_DB_CENTRAL: ${POSTGRES_DB_CENTRAL:-warehouse_central}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-host.docker.internal:9094}
+      KAFKA_CLIENT_ID: warehouse-central-consumer
+      MONGO_URI: ${MONGO_URI:-mongodb://root:${MONGO_ROOT_PASSWORD:-root}@host.docker.internal:27018/warehouse_events?authSource=admin}
+      MONGO_DATABASE: ${MONGO_DATABASE:-warehouse_events}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      central-postgres:
+        condition: service_healthy
+
+  central-frontend:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.frontend
+      args:
+        APP_DIR: central/frontend
+        VITE_API_BASE_URL: /api/v1
+    restart: unless-stopped
+    environment:
+      BACKEND_HOST: central-backend
+    ports:
+      - "${CENTRAL_FRONTEND_PORT:-3000}:80"
+    depends_on:
+      central-backend:
+        condition: service_healthy
+
+volumes:
+  warehouse_central_postgres:
+    name: warehouse_postgres_central_data
+  warehouse_central_backups:
+    name: warehouse_central_backups

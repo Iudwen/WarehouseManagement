@@ -1,0 +1,21 @@
+volumes:
+  warehouse_central_postgres:
+    name: warehouse_integration_central_postgres
+  warehouse_hanoi_postgres:
+    name: warehouse_integration_hanoi_postgres
+  warehouse_danang_postgres:
+    name: warehouse_integration_danang_postgres
+  warehouse_hochiminh_postgres:
+    name: warehouse_integration_hochiminh_postgres
+  warehouse_shared_mongodb:
+    name: warehouse_integration_mongodb
+  warehouse_shared_kafka:
+    name: warehouse_integration_kafka
+  warehouse_central_backups:
+    name: warehouse_integration_backups
+  warehouse_hanoi_backups:
+    name: warehouse_integration_hanoi_backups
+  warehouse_danang_backups:
+    name: warehouse_integration_danang_backups
+  warehouse_hcm_backups:
+    name: warehouse_integration_hcm_backups

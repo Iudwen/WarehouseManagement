@@ -1,0 +1,16 @@
+FROM node:20-bookworm-slim AS build
+
+ARG APP_DIR
+ARG VITE_API_BASE_URL=/api/v1
+WORKDIR /app
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+
+COPY ${APP_DIR}/package.json ${APP_DIR}/package-lock.json ./
+RUN npm ci
+COPY ${APP_DIR}/ ./
+RUN npm run build
+
+FROM nginx:1.27-alpine
+COPY deployment/nginx/region.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 80

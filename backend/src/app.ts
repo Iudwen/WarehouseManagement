@@ -95,6 +95,14 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 
 const PORT = process.env.PORT || 5000;
 if (process.env.NODE_ENV !== 'test') {
+  // Bảo vệ tiến trình Web Server không bị sập khi 1 node ở máy khác rớt mạng/restart đột ngột
+  process.on('uncaughtException', (err: any) => {
+    console.error('⚠️ [Backend Guard] UncaughtException (đã chặn crash):', err?.message || err);
+  });
+  process.on('unhandledRejection', (reason: any) => {
+    console.error('⚠️ [Backend Guard] UnhandledRejection (đã chặn crash):', reason?.message || reason);
+  });
+
   app.listen(PORT, () => {
     console.log(`🚀 Warehouse Backend running on port ${PORT}`);
     if (process.env.BACKUP_SCHEDULE_ENABLED !== 'false') {

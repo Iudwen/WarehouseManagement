@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { CustomRequest } from '../types';
 import {
-  getAggregatedStock,
+  getAggregatedStockWithStatus,
   getPendingReceiptSummary,
   getIOStatistics,
 } from '../services/dashboardService';
@@ -21,33 +21,39 @@ export const getDashboardSummary = async (
     const maKho = (req.query.ma_kho as string) || req.maKhoContext;
 
     // Lấy tồn kho và đơn chờ xử lý thực tế
-    const [stocks, pendingCounts] = await Promise.all([
-      getAggregatedStock(maKho),
+    const [stockResult, pendingCounts] = await Promise.all([
+      getAggregatedStockWithStatus(maKho),
       getPendingReceiptSummary(maKho),
     ]);
+    const { stocks, offlineNodes } = stockResult;
 
     let recentLogs: any[] = [];
     if (mongoose.connection.readyState === 1) {
-      const eventsCollection =
-        mongoose.connection.collection('inventory_events');
+      try {
+        const eventsCollection =
+          mongoose.connection.collection('inventory_events');
 
-      const query: Record<string, unknown> = {};
+        const query: Record<string, unknown> = {};
 
-      if (maKho && maKho !== 'CENTRAL' && maKho !== 'ALL') {
-        query.ma_kho = maKho.trim().toUpperCase();
+        if (maKho && maKho !== 'CENTRAL' && maKho !== 'ALL') {
+          query.ma_kho = maKho.trim().toUpperCase();
+        }
+
+        recentLogs = await eventsCollection
+          .find(query)
+          .sort({ created_at: -1 })
+          .limit(10)
+          .toArray();
+      } catch (mongoErr: any) {
+        console.warn('⚠️ Không thể đọc inventory_events từ MongoDB:', mongoErr?.message || mongoErr);
       }
-
-      recentLogs = await eventsCollection
-        .find(query)
-        .sort({ created_at: -1 })
-        .limit(10)
-        .toArray();
     }
 
     res.json({
       success: true,
       warehouse: maKho || 'CENTRAL',
       stocks,
+      offline_nodes: offlineNodes,
       pending_imports: pendingCounts.pendingImports,
       pending_exports: pendingCounts.pendingExports,
       recentLogs,

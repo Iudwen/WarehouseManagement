@@ -663,6 +663,8 @@ export class MonitoringService {
       password,
       connectionTimeoutMillis: 2000,
     });
+    testPool.on('error', () => {});
+    testPool.on('connect', (c) => c.on('error', () => {}));
     const start = Date.now();
 
     try {

@@ -1,0 +1,12 @@
+.git
+**/.git
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+**/backups
+backups
+data_center/data_lake
+data_mining/datasets
+*.docx

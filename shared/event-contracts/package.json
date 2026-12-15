@@ -1,0 +1,9 @@
+{
+  "name": "@warehouse/event-contracts",
+  "private": true,
+  "version": "1.0.0",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

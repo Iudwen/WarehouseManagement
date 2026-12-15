@@ -1,0 +1,110 @@
+services:
+  hochiminh-postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB_HCM:-warehouse_hcm}
+    ports:
+      - "${POSTGRES_PORT_HCM:-5435}:5432"
+    volumes:
+      - ../../nodes/node_hcm/01_create_database.sql:/docker-entrypoint-initdb.d/01_create_database.sql:ro
+      - ../../nodes/node_hcm/02_create_global_tables.sql:/docker-entrypoint-initdb.d/02_create_global_tables.sql:ro
+      - ../../nodes/node_hcm/03_create_hcm_fragments.sql:/docker-entrypoint-initdb.d/03_create_hcm_fragments.sql:ro
+      - ../../nodes/node_hcm/04_create_constraints.sql:/docker-entrypoint-initdb.d/04_create_constraints.sql:ro
+      - ../../nodes/node_hcm/05_insert_hcm_data.sql:/docker-entrypoint-initdb.d/05_insert_hcm_data.sql:ro
+      - ../../nodes/node_hcm/06_create_views.sql:/docker-entrypoint-initdb.d/06_create_views.sql:ro
+      - ../../nodes/node_hcm/07_create_indexes.sql:/docker-entrypoint-initdb.d/07_create_indexes.sql:ro
+      - ../../nodes/node_hcm/08_create_transaction_support.sql:/docker-entrypoint-initdb.d/08_create_transaction_support.sql:ro
+      - ../../nodes/node_hcm/09_add_outbox_version.sql:/docker-entrypoint-initdb.d/09_add_outbox_version.sql:ro
+      - ../../nodes/node_hcm/10_create_slotting_bins.sql:/docker-entrypoint-initdb.d/10_create_slotting_bins.sql:ro
+      - warehouse_hochiminh_postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hochiminh-backend:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.backend
+      args:
+        APP_DIR: hochiminh/backend
+    restart: unless-stopped
+    environment:
+      PORT: 5000
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_HOST_HCM: hochiminh-postgres
+      POSTGRES_PORT_HCM: 5432
+      POSTGRES_DB_HCM: ${POSTGRES_DB_HCM:-warehouse_hcm}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY}
+      JWT_ISSUER: ${JWT_ISSUER:-warehouse-central}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-warehouse-nodes}
+      CENTRAL_AUTH_API_URL: ${CENTRAL_AUTH_API_URL:-http://host.docker.internal:5000/api/v1/auth/login}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-host.docker.internal:9094}
+      KAFKA_CLIENT_ID: warehouse-hochiminh-outbox
+      BACKUP_BASE_DIR: /backups
+      PG_DUMP_PATH: pg_dump
+      PG_RESTORE_PATH: pg_restore
+      CORS_ORIGIN: ${HOCHIMINH_FRONTEND_ORIGIN:-http://localhost:3003}
+    ports:
+      - "${HOCHIMINH_API_PORT:-5003}:5000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - warehouse_hcm_backups:/backups
+    depends_on:
+      hochiminh-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hochiminh-outbox-worker:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.backend
+      args:
+        APP_DIR: hochiminh/backend
+    command: ["npm", "run", "worker"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_HOST_HCM: hochiminh-postgres
+      POSTGRES_PORT_HCM: 5432
+      POSTGRES_DB_HCM: ${POSTGRES_DB_HCM:-warehouse_hcm}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-host.docker.internal:9094}
+      KAFKA_CLIENT_ID: warehouse-hochiminh-outbox
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      hochiminh-postgres:
+        condition: service_healthy
+
+  hochiminh-frontend:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.frontend
+      args:
+        APP_DIR: hochiminh/frontend
+        VITE_API_BASE_URL: /api/v1
+    restart: unless-stopped
+    environment:
+      BACKEND_HOST: hochiminh-backend
+    ports:
+      - "${HOCHIMINH_FRONTEND_PORT:-3003}:80"
+    depends_on:
+      hochiminh-backend:
+        condition: service_healthy
+
+volumes:
+  warehouse_hochiminh_postgres:
+    name: warehouse_postgres_hcm_data
+  warehouse_hcm_backups:
+    name: warehouse_hcm_backups

@@ -1,0 +1,55 @@
+{
+  "name": "warehouse-dn-backend",
+  "version": "1.0.0",
+  "main": "dist/app.js",
+  "scripts": {
+    "dev": "ts-node-dev --respawn --transpile-only src/app.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/app.js",
+    "worker": "node dist/workers/localOutboxWorker.js",
+    "worker:dev": "ts-node src/workers/localOutboxWorker.ts",
+    "worker:once": "node dist/workers/localOutboxWorker.js --once",
+    "test": "vitest run src tests",
+    "test:unit": "vitest run tests/unit",
+    "test:api": "vitest run tests/api",
+    "test:saga": "vitest run tests/saga",
+    "test:concurrency": "vitest run tests/concurrency",
+    "test:load": "vitest run tests/load",
+    "test:mining": "py ../data_mining/tests/test_data_mining_suite.py",
+    "test:mining:all": "py ../data_mining/tests/test_data_mining_suite.py && py ../data_mining/tests/test_decision_support_suite.py && py ../data_mining/tests/test_lakehouse_time_travel.py && py ../data_mining/tests/test_mlops_automation.py",
+    "test:all": "vitest run",
+    "test:pipeline": "node tests/test_outbox_pipeline_verification.js",
+    "test:legacy": "node tests/test_unit_source_confirm.js && node tests/test_outbox_pipeline_verification.js",
+    "test:kafka": "ts-node tests/test_kafka_suite.ts"
+
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "kafkajs": "^2.2.4",
+    "mongoose": "^8.5.0",
+    "pg": "^8.12.0",
+    "swagger-ui-express": "^5.0.1",
+    "yamljs": "^0.3.0"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/node": "^20.14.9",
+    "@types/pg": "^8.11.6",
+    "@types/supertest": "^7.2.1",
+    "@types/swagger-ui-express": "^4.1.8",
+    "@types/yamljs": "^0.2.34",
+    "supertest": "^7.3.2",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.5.2",
+    "vitest": "^4.1.12"
+  }
+}

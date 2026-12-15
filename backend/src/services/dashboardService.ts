@@ -102,9 +102,9 @@ export interface IOStatisticsResult {
 }
 
 /**
- * Lấy tồn kho tổng hợp realtime
+ * Lấy tồn kho tổng hợp realtime kèm danh sách node mất kết nối
  */
-export const getAggregatedStock = async (maKho?: string) => {
+export const getAggregatedStockWithStatus = async (maKho?: string): Promise<{ stocks: any[]; offlineNodes: string[] }> => {
   const normalizedKho = maKho?.trim().toUpperCase();
 
   let targetNodes: typeof NODE_CONFIG[number][] = [...NODE_CONFIG];
@@ -114,22 +114,31 @@ export const getAggregatedStock = async (maKho?: string) => {
   }
 
   const stockData: any[] = [];
+  const offlineNodes: string[] = [];
 
-  for (const node of targetNodes) {
-    try {
-      const pool = pools[node.poolKey];
-      const rows = await getStockByNode(pool);
-      stockData.push(...rows);
-    } catch (error) {
-      console.error(`Không thể lấy dữ liệu tồn kho Node ${node.code}:`, error);
-    }
-  }
+  await Promise.all(
+    targetNodes.map(async (node) => {
+      try {
+        const pool = pools[node.poolKey];
+        const rows = await getStockByNode(pool);
+        stockData.push(...rows);
+      } catch (error: any) {
+        offlineNodes.push(node.code);
+        console.warn(`⚠️ Không thể lấy dữ liệu tồn kho Node ${node.code}:`, error?.message || error);
+      }
+    })
+  );
 
-  return stockData;
+  return { stocks: stockData, offlineNodes: offlineNodes.sort() };
+};
+
+export const getAggregatedStock = async (maKho?: string) => {
+  const { stocks } = await getAggregatedStockWithStatus(maKho);
+  return stocks;
 };
 
 /**
- * Đếm số lượng đơn chờ xử lý thực tế trên các node
+ * Đếm số lượng đơn chờ xử lý thực tế trên các node (chạy song song để không bị cộng dồn timeout)
  */
 export const getPendingReceiptSummary = async (maKho?: string) => {
   const normalizedKho = maKho?.trim().toUpperCase();
@@ -142,16 +151,18 @@ export const getPendingReceiptSummary = async (maKho?: string) => {
   let pendingImports = 0;
   let pendingExports = 0;
 
-  for (const node of targetNodes) {
-    try {
-      const pool = pools[node.poolKey];
-      const counts = await getPendingReceiptCounts(pool);
-      pendingImports += counts.pendingImports;
-      pendingExports += counts.pendingExports;
-    } catch (error) {
-      // Bỏ qua nếu node chưa sẵn sàng
-    }
-  }
+  await Promise.all(
+    targetNodes.map(async (node) => {
+      try {
+        const pool = pools[node.poolKey];
+        const counts = await getPendingReceiptCounts(pool);
+        pendingImports += counts.pendingImports;
+        pendingExports += counts.pendingExports;
+      } catch (error) {
+        // Bỏ qua nếu node chưa sẵn sàng / mất kết nối
+      }
+    })
+  );
 
   return { pendingImports, pendingExports };
 };
@@ -488,84 +499,86 @@ export const getIOStatistics = async (
   const topImportMap = new Map<string, IOTopProductItem>();
   const topExportMap = new Map<string, IOTopProductItem>();
 
-  for (const node of targetNodes) {
-    try {
-      const pool = pools[node.poolKey];
-      const [kpi, timelineData, topProducts] = await Promise.all([
-        getNodeIOKpi(pool, fromDate, toDate),
-        getNodeIOTimeline(pool, fromDate, toDate, granularity),
-        getNodeTopProducts(pool, fromDate, toDate),
-      ]);
+  await Promise.all(
+    targetNodes.map(async (node) => {
+      try {
+        const pool = pools[node.poolKey];
+        const [kpi, timelineData, topProducts] = await Promise.all([
+          getNodeIOKpi(pool, fromDate, toDate),
+          getNodeIOTimeline(pool, fromDate, toDate, granularity),
+          getNodeTopProducts(pool, fromDate, toDate),
+        ]);
 
-      liveDbSuccess = true;
+        liveDbSuccess = true;
 
-      // Cộng dồn KPI
-      combinedKpi.tong_nhap_hom_nay += kpi.tong_nhap_hom_nay;
-      combinedKpi.so_phieu_nhap_hom_nay += kpi.so_phieu_nhap_hom_nay;
-      combinedKpi.tong_xuat_hom_nay += kpi.tong_xuat_hom_nay;
-      combinedKpi.so_phieu_xuat_hom_nay += kpi.so_phieu_xuat_hom_nay;
-      combinedKpi.tong_nhap_thang_nay += kpi.tong_nhap_thang_nay;
-      combinedKpi.so_phieu_nhap_thang_nay += kpi.so_phieu_nhap_thang_nay;
-      combinedKpi.tong_xuat_thang_nay += kpi.tong_xuat_thang_nay;
-      combinedKpi.so_phieu_xuat_thang_nay += kpi.so_phieu_xuat_thang_nay;
-      combinedKpi.tong_nhap_khoang_loc += kpi.tong_nhap_khoang_loc;
-      combinedKpi.so_phieu_nhap_khoang_loc += kpi.so_phieu_nhap_khoang_loc;
-      combinedKpi.tong_xuat_khoang_loc += kpi.tong_xuat_khoang_loc;
-      combinedKpi.so_phieu_xuat_khoang_loc += kpi.so_phieu_xuat_khoang_loc;
+        // Cộng dồn KPI
+        combinedKpi.tong_nhap_hom_nay += kpi.tong_nhap_hom_nay;
+        combinedKpi.so_phieu_nhap_hom_nay += kpi.so_phieu_nhap_hom_nay;
+        combinedKpi.tong_xuat_hom_nay += kpi.tong_xuat_hom_nay;
+        combinedKpi.so_phieu_xuat_hom_nay += kpi.so_phieu_xuat_hom_nay;
+        combinedKpi.tong_nhap_thang_nay += kpi.tong_nhap_thang_nay;
+        combinedKpi.so_phieu_nhap_thang_nay += kpi.so_phieu_nhap_thang_nay;
+        combinedKpi.tong_xuat_thang_nay += kpi.tong_xuat_thang_nay;
+        combinedKpi.so_phieu_xuat_thang_nay += kpi.so_phieu_xuat_thang_nay;
+        combinedKpi.tong_nhap_khoang_loc += kpi.tong_nhap_khoang_loc;
+        combinedKpi.so_phieu_nhap_khoang_loc += kpi.so_phieu_nhap_khoang_loc;
+        combinedKpi.tong_xuat_khoang_loc += kpi.tong_xuat_khoang_loc;
+        combinedKpi.so_phieu_xuat_khoang_loc += kpi.so_phieu_xuat_khoang_loc;
 
-      // Warehouse breakdown của node này
-      warehouseBreakdown.push({
-        ma_kho: node.code,
-        ten_kho: node.name,
-        so_luong_nhap: kpi.tong_nhap_khoang_loc,
-        so_phieu_nhap: kpi.so_phieu_nhap_khoang_loc,
-        so_luong_xuat: kpi.tong_xuat_khoang_loc,
-        so_phieu_xuat: kpi.so_phieu_xuat_khoang_loc,
-      });
+        // Warehouse breakdown của node này
+        warehouseBreakdown.push({
+          ma_kho: node.code,
+          ten_kho: node.name,
+          so_luong_nhap: kpi.tong_nhap_khoang_loc,
+          so_phieu_nhap: kpi.so_phieu_nhap_khoang_loc,
+          so_luong_xuat: kpi.tong_xuat_khoang_loc,
+          so_phieu_xuat: kpi.so_phieu_xuat_khoang_loc,
+        });
 
-      // Gộp timeline nhập
-      for (const item of timelineData.imports) {
-        const cur = timelineMap.get(item.moc_thoi_gian) || {
-          so_luong_nhap: 0,
-          so_phieu_nhap: 0,
-          so_luong_xuat: 0,
-          so_phieu_xuat: 0,
-        };
-        cur.so_luong_nhap += item.so_luong_nhap;
-        cur.so_phieu_nhap += item.so_phieu_nhap;
-        timelineMap.set(item.moc_thoi_gian, cur);
+        // Gộp timeline nhập
+        for (const item of timelineData.imports) {
+          const cur = timelineMap.get(item.moc_thoi_gian) || {
+            so_luong_nhap: 0,
+            so_phieu_nhap: 0,
+            so_luong_xuat: 0,
+            so_phieu_xuat: 0,
+          };
+          cur.so_luong_nhap += item.so_luong_nhap;
+          cur.so_phieu_nhap += item.so_phieu_nhap;
+          timelineMap.set(item.moc_thoi_gian, cur);
+        }
+
+        // Gộp timeline xuất
+        for (const item of timelineData.exports) {
+          const cur = timelineMap.get(item.moc_thoi_gian) || {
+            so_luong_nhap: 0,
+            so_phieu_nhap: 0,
+            so_luong_xuat: 0,
+            so_phieu_xuat: 0,
+          };
+          cur.so_luong_xuat += item.so_luong_xuat;
+          cur.so_phieu_xuat += item.so_phieu_xuat;
+          timelineMap.set(item.moc_thoi_gian, cur);
+        }
+
+        // Top products
+        for (const p of topProducts.most_imported) {
+          const cur = topImportMap.get(p.ma_sp) || { ...p, so_luong: 0, so_phieu: 0 };
+          cur.so_luong += p.so_luong;
+          cur.so_phieu += p.so_phieu;
+          topImportMap.set(p.ma_sp, cur);
+        }
+        for (const p of topProducts.most_exported) {
+          const cur = topExportMap.get(p.ma_sp) || { ...p, so_luong: 0, so_phieu: 0 };
+          cur.so_luong += p.so_luong;
+          cur.so_phieu += p.so_phieu;
+          topExportMap.set(p.ma_sp, cur);
+        }
+      } catch (err) {
+        // Node offline hoặc lỗi kết nối
       }
-
-      // Gộp timeline xuất
-      for (const item of timelineData.exports) {
-        const cur = timelineMap.get(item.moc_thoi_gian) || {
-          so_luong_nhap: 0,
-          so_phieu_nhap: 0,
-          so_luong_xuat: 0,
-          so_phieu_xuat: 0,
-        };
-        cur.so_luong_xuat += item.so_luong_xuat;
-        cur.so_phieu_xuat += item.so_phieu_xuat;
-        timelineMap.set(item.moc_thoi_gian, cur);
-      }
-
-      // Top products
-      for (const p of topProducts.most_imported) {
-        const cur = topImportMap.get(p.ma_sp) || { ...p, so_luong: 0, so_phieu: 0 };
-        cur.so_luong += p.so_luong;
-        cur.so_phieu += p.so_phieu;
-        topImportMap.set(p.ma_sp, cur);
-      }
-      for (const p of topProducts.most_exported) {
-        const cur = topExportMap.get(p.ma_sp) || { ...p, so_luong: 0, so_phieu: 0 };
-        cur.so_luong += p.so_luong;
-        cur.so_phieu += p.so_phieu;
-        topExportMap.set(p.ma_sp, cur);
-      }
-    } catch (err) {
-      // Node offline hoặc lỗi kết nối
-    }
-  }
+    })
+  );
 
   // Nếu live database có phản hồi và có dữ liệu
   if (liveDbSuccess && (combinedKpi.tong_nhap_khoang_loc > 0 || combinedKpi.tong_xuat_khoang_loc > 0 || combinedKpi.tong_nhap_hom_nay > 0)) {

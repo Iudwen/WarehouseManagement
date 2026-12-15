@@ -1,0 +1,110 @@
+services:
+  danang-postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB_DN:-warehouse_dn}
+    ports:
+      - "${POSTGRES_PORT_DN:-5434}:5432"
+    volumes:
+      - ../../nodes/node_dn/01_create_database.sql:/docker-entrypoint-initdb.d/01_create_database.sql:ro
+      - ../../nodes/node_dn/02_create_global_tables.sql:/docker-entrypoint-initdb.d/02_create_global_tables.sql:ro
+      - ../../nodes/node_dn/03_create_dn_fragments.sql:/docker-entrypoint-initdb.d/03_create_dn_fragments.sql:ro
+      - ../../nodes/node_dn/04_create_constraints.sql:/docker-entrypoint-initdb.d/04_create_constraints.sql:ro
+      - ../../nodes/node_dn/05_insert_dn_data.sql:/docker-entrypoint-initdb.d/05_insert_dn_data.sql:ro
+      - ../../nodes/node_dn/06_create_views.sql:/docker-entrypoint-initdb.d/06_create_views.sql:ro
+      - ../../nodes/node_dn/07_create_indexes.sql:/docker-entrypoint-initdb.d/07_create_indexes.sql:ro
+      - ../../nodes/node_dn/08_create_transaction_support.sql:/docker-entrypoint-initdb.d/08_create_transaction_support.sql:ro
+      - ../../nodes/node_dn/09_add_outbox_version.sql:/docker-entrypoint-initdb.d/09_add_outbox_version.sql:ro
+      - ../../nodes/node_dn/10_create_slotting_bins.sql:/docker-entrypoint-initdb.d/10_create_slotting_bins.sql:ro
+      - warehouse_danang_postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  danang-backend:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.backend
+      args:
+        APP_DIR: danang/backend
+    restart: unless-stopped
+    environment:
+      PORT: 5000
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_HOST_DN: danang-postgres
+      POSTGRES_PORT_DN: 5432
+      POSTGRES_DB_DN: ${POSTGRES_DB_DN:-warehouse_dn}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY}
+      JWT_ISSUER: ${JWT_ISSUER:-warehouse-central}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-warehouse-nodes}
+      CENTRAL_AUTH_API_URL: ${CENTRAL_AUTH_API_URL:-http://host.docker.internal:5000/api/v1/auth/login}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-host.docker.internal:9094}
+      KAFKA_CLIENT_ID: warehouse-danang-outbox
+      BACKUP_BASE_DIR: /backups
+      PG_DUMP_PATH: pg_dump
+      PG_RESTORE_PATH: pg_restore
+      CORS_ORIGIN: ${DANANG_FRONTEND_ORIGIN:-http://localhost:3002}
+    ports:
+      - "${DANANG_API_PORT:-5002}:5000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - warehouse_danang_backups:/backups
+    depends_on:
+      danang-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  danang-outbox-worker:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.backend
+      args:
+        APP_DIR: danang/backend
+    command: ["npm", "run", "worker"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_HOST_DN: danang-postgres
+      POSTGRES_PORT_DN: 5432
+      POSTGRES_DB_DN: ${POSTGRES_DB_DN:-warehouse_dn}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-host.docker.internal:9094}
+      KAFKA_CLIENT_ID: warehouse-danang-outbox
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      danang-postgres:
+        condition: service_healthy
+
+  danang-frontend:
+    build:
+      context: ../..
+      dockerfile: deployment/Dockerfile.frontend
+      args:
+        APP_DIR: danang/frontend
+        VITE_API_BASE_URL: /api/v1
+    restart: unless-stopped
+    environment:
+      BACKEND_HOST: danang-backend
+    ports:
+      - "${DANANG_FRONTEND_PORT:-3002}:80"
+    depends_on:
+      danang-backend:
+        condition: service_healthy
+
+volumes:
+  warehouse_danang_postgres:
+    name: warehouse_postgres_dn_data
+  warehouse_danang_backups:
+    name: warehouse_danang_backups
