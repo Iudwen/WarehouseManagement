@@ -1,5 +1,8 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BackupService } from './backupService';
+import { BackupService, findExecutable } from './backupService';
 
 describe('Central backup targets', () => {
   afterEach(() => {
@@ -22,5 +25,22 @@ describe('Central backup targets', () => {
       database: 'central_test',
       host: process.env.POSTGRES_HOST_CENTRAL || 'localhost',
     });
+  });
+
+  it('resolves executable names through PATH instead of treating them as file paths', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'warehouse-backup-path-'));
+    const fileName = process.platform === 'win32' ? 'pg_dump.EXE' : 'pg_dump';
+    const executablePath = path.join(directory, fileName);
+
+    try {
+      fs.writeFileSync(executablePath, '');
+      if (process.platform !== 'win32') fs.chmodSync(executablePath, 0o755);
+
+      expect(findExecutable('pg_dump', directory)).toBe(executablePath);
+      expect(findExecutable('missing-tool', directory)).toBeUndefined();
+    } finally {
+      if (fs.existsSync(executablePath)) fs.unlinkSync(executablePath);
+      fs.rmdirSync(directory);
+    }
   });
 });

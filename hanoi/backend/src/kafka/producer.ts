@@ -3,7 +3,7 @@
  * Kafka Producer: Đọc sự kiện Outbox và xuất bản lên Apache Kafka Topic tương ứng.
  */
 
-import { getKafkaProducer } from './kafkaClient';
+import { disconnectKafka, getKafkaProducer } from './kafkaClient';
 import { KAFKA_TOPICS } from './topics';
 import { OutboxEvent } from '../workers/types';
 
@@ -104,6 +104,12 @@ export async function sendOutboxEventToKafka(
       eventId: event.event_id,
     };
   } catch (err: any) {
+    void disconnectKafka().catch((disconnectError) => {
+      console.error(
+        `[PRODUCER ERROR] Failed to disconnect after event ${event.event_id}:`,
+        disconnectError
+      );
+    });
     console.error(
       `[PRODUCER ERROR] Failed to send event ${event.event_id} to Kafka:`,
       err?.message || err

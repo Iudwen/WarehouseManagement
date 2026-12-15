@@ -558,7 +558,7 @@ export class RestoreService {
     }
 
     // 5. Kiểm tra tính toàn vẹn của archive bằng mongorestore dry-run
-    const validation = await backupService.validateMongoBackup(backupFilePath, containerName);
+    const validation = await backupService.validateMongoBackup(backupFilePath);
     if (!validation.valid) {
       return {
         success: false,

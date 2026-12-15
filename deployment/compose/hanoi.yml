@@ -19,6 +19,7 @@ services:
       - ../../nodes/node_hn/08_create_transaction_support.sql:/docker-entrypoint-initdb.d/08_create_transaction_support.sql:ro
       - ../../nodes/node_hn/09_add_outbox_version.sql:/docker-entrypoint-initdb.d/09_add_outbox_version.sql:ro
       - ../../nodes/node_hn/10_create_slotting_bins.sql:/docker-entrypoint-initdb.d/10_create_slotting_bins.sql:ro
+      - ../../nodes/node_hn/11_add_lstk_unique_constraint.sql:/docker-entrypoint-initdb.d/11_add_lstk_unique_constraint.sql:ro
       - warehouse_hanoi_postgres:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]

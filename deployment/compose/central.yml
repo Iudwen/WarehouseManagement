@@ -52,6 +52,9 @@ services:
       KAFKA_CLIENT_ID: warehouse-central
       MONGO_URI: ${MONGO_URI:-mongodb://root:${MONGO_ROOT_PASSWORD:-root}@host.docker.internal:27018/warehouse_events?authSource=admin}
       MONGO_DATABASE: ${MONGO_DATABASE:-warehouse_events}
+      MONGO_CONTAINER: shared-mongodb
+      MONGODUMP_PATH: mongodump
+      MONGORESTORE_PATH: mongorestore
       DATA_MINING_DIR: /data_mining
       DATA_LAKE_DIR: /data_center/data_lake
       BACKUP_BASE_DIR: /backups

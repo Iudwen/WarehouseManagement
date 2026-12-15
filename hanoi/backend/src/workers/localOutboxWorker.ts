@@ -3,7 +3,7 @@ import { disconnectKafka } from '../kafka/kafkaClient';
 import { sendOutboxEventToKafka } from '../kafka/producer';
 import { pools } from '../config/postgresql';
 import { claimEvents, reapExpiredLeases } from './outboxPoller';
-import { markOutboxProcessed, markOutboxRetry } from './outboxStatus';
+import { isTransientOutboxError, markOutboxProcessed, markOutboxRetry } from './outboxStatus';
 import { OutboxEvent } from './types';
 
 const LOCAL_EVENT_TYPES = [
@@ -38,13 +38,17 @@ export async function publishClaimedEvents(
       processed += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const updated = await markOutboxRetry(pool, event, message);
+      const retryable = isTransientOutboxError(error);
+      const willRetry = retryable || event.retry_count + 1 < event.max_retry_count;
+      const updated = await markOutboxRetry(pool, event, message, retryable);
       if (!updated) {
         console.warn(`HN Outbox event ${event.event_id} failed and its lease was lost.`);
         continue;
       }
       retried += 1;
-      console.error(`HN Outbox event ${event.event_id} will be retried: ${message}`);
+      console.error(
+        `HN Outbox event ${event.event_id} ${willRetry ? 'will be retried' : 'reached FAILED'}: ${message}`
+      );
     }
   }
 

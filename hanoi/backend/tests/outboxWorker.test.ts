@@ -77,4 +77,48 @@ describe('HN local Outbox Worker', () => {
     expect(query.mock.calls[0][1]).toContain('PENDING');
     expect(result).toEqual({ processed: 0, retried: 1 });
   });
+
+  it('retries a transient Kafka outage beyond the attempt limit and processes after recovery', async () => {
+    pool = new Pool({ host: '127.0.0.1', port: 5433, database: 'test', user: 'test' });
+    query = vi.spyOn(pool, 'query').mockResolvedValue({
+      rowCount: 1,
+      rows: [],
+    } as QueryResult);
+    const publish = vi.fn()
+      .mockRejectedValueOnce({
+        name: 'KafkaJSNumberOfRetriesExceeded',
+        retriable: false,
+        cause: { code: 'ECONNREFUSED' },
+      })
+      .mockResolvedValueOnce({ topic: 'warehouse.inventory.events' });
+    const event = {
+      event_id: 'event-recovery',
+      saga_id: null,
+      ma_giao_dich_global: null,
+      event_type: 'EXPORT',
+      aggregate_id: 'PX_HN01_RECOVERY',
+      payload: {},
+      status: 'PROCESSING',
+      version: 2,
+      retry_count: 0,
+      max_retry_count: 1,
+      created_at: new Date(),
+      last_retry_at: new Date(),
+      next_retry_at: new Date(),
+      processed_at: null,
+      error_message: null,
+    } as OutboxEvent;
+
+    const failedAttempt = await publishClaimedEvents(pool, [event], publish);
+    const retryAttempt = await publishClaimedEvents(
+      pool,
+      [{ ...event, version: 4, retry_count: 1 }],
+      publish
+    );
+
+    expect(query.mock.calls[0][1]).toContain('PENDING');
+    expect(query.mock.calls[1][0]).toContain("SET status = 'PROCESSED'");
+    expect(failedAttempt).toEqual({ processed: 0, retried: 1 });
+    expect(retryAttempt).toEqual({ processed: 1, retried: 0 });
+  });
 });

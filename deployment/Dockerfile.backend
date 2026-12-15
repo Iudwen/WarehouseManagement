@@ -12,6 +12,9 @@ RUN npm ci && npm run build && npm prune --omit=dev
 FROM node:20-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
+ARG APP_DIR
+ARG TARGETARCH
+ARG MONGODB_TOOLS_VERSION=100.20.0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
@@ -22,6 +25,15 @@ RUN apt-get update \
       > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-18 \
+    && if [ "$APP_DIR" = "central/backend" ]; then \
+      case "$TARGETARCH" in amd64) mongo_arch=x86_64 ;; arm64) mongo_arch=aarch64 ;; *) echo "Unsupported MongoDB tools architecture: $TARGETARCH" >&2; exit 1 ;; esac; \
+      mongo_tools_dir="mongodb-database-tools-debian12-${mongo_arch}-${MONGODB_TOOLS_VERSION}"; \
+      curl -fsSL "https://fastdl.mongodb.org/tools/db/${mongo_tools_dir}.tgz" -o /tmp/mongodb-database-tools.tgz; \
+      tar -xzf /tmp/mongodb-database-tools.tgz -C /tmp; \
+      install -m 0755 "/tmp/${mongo_tools_dir}/bin/mongodump" /usr/local/bin/mongodump; \
+      install -m 0755 "/tmp/${mongo_tools_dir}/bin/mongorestore" /usr/local/bin/mongorestore; \
+      rm -rf "/tmp/${mongo_tools_dir}" /tmp/mongodb-database-tools.tgz; \
+    fi \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/package.json /app/package-lock.json ./

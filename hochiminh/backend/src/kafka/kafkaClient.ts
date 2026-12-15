@@ -15,6 +15,8 @@ export const kafka = new Kafka({
   clientId,
   brokers,
   logLevel: logLevel.WARN,
+  connectionTimeout: 5000,
+  requestTimeout: 10000,
   retry: {
     initialRetryTime: 300,
     retries: 5,
@@ -22,17 +24,32 @@ export const kafka = new Kafka({
 });
 
 let producerInstance: Producer | null = null;
+let producerConnected = false;
 
 export async function getKafkaProducer(): Promise<Producer> {
   if (!producerInstance) {
     producerInstance = kafka.producer({
       allowAutoTopicCreation: true,
       idempotent: false, // Thích hợp cho single-partition broker sinh viên
+      retry: {
+        initialRetryTime: 300,
+        retries: 2,
+      },
     });
-    await producerInstance.connect();
-    console.log(`[KAFKA PRODUCER] Connected to Kafka brokers: ${brokers.join(', ')}`);
   }
-  return producerInstance;
+
+  const producer = producerInstance;
+  if (!producerConnected) {
+    try {
+      await producer.connect();
+      producerConnected = true;
+      console.log(`[KAFKA PRODUCER] Connected to Kafka brokers: ${brokers.join(', ')}`);
+    } catch (error) {
+      if (producerInstance === producer) producerInstance = null;
+      throw error;
+    }
+  }
+  return producer;
 }
 
 export function createKafkaConsumer(groupId: string): Consumer {
@@ -45,10 +62,12 @@ export function createKafkaConsumer(groupId: string): Consumer {
 }
 
 export async function disconnectKafka(): Promise<void> {
-  if (producerInstance) {
+  const producer = producerInstance;
+  producerInstance = null;
+  producerConnected = false;
+  if (producer) {
     try {
-      await producerInstance.disconnect();
-      producerInstance = null;
+      await producer.disconnect();
       console.log('[KAFKA PRODUCER] Disconnected successfully');
     } catch (err) {
       console.error('[KAFKA PRODUCER] Error disconnecting:', err);

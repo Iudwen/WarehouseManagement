@@ -15,6 +15,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import crypto from 'crypto';
 import { spawn } from 'child_process';
 
@@ -22,12 +23,58 @@ export const BACKUP_BASE_DIR = process.env.BACKUP_BASE_DIR || 'D:\\backups';
 export const REPLICA_BASE_DIR = process.env.REPLICA_BASE_DIR || 'C:\\backups_replica';
 export const BACKUP_HISTORY_FILE = process.env.BACKUP_HISTORY_FILE || path.join(BACKUP_BASE_DIR, 'backup_history.json');
 export const REPLICA_HISTORY_FILE = path.join(REPLICA_BASE_DIR, 'backup_history.json');
-export const PG_DUMP_PATH = process.env.PG_DUMP_PATH || 'C:\\Program Files\\PostgreSQL\\18\\bin\\pg_dump.exe';
-export const PG_RESTORE_PATH = process.env.PG_RESTORE_PATH || 'C:\\Program Files\\PostgreSQL\\18\\bin\\pg_restore.exe';
+export const PG_DUMP_PATH = process.env.PG_DUMP_PATH || 'pg_dump';
+export const PG_RESTORE_PATH = process.env.PG_RESTORE_PATH || 'pg_restore';
+export const MONGODUMP_PATH = process.env.MONGODUMP_PATH || 'mongodump';
+export const MONGORESTORE_PATH = process.env.MONGORESTORE_PATH || 'mongorestore';
 export const DOCKER_PATH = process.env.DOCKER_PATH || 'docker';
-export const MONGO_CONTAINER = process.env.MONGO_CONTAINER || 'warehouse_mongodb';
+export const MONGO_CONTAINER = process.env.MONGO_CONTAINER || 'shared-mongodb';
 export const MONGO_DATABASE = process.env.MONGO_DATABASE || 'warehouse_events';
 export const BACKUP_LOCK_FILE = process.env.BACKUP_LOCK_FILE || path.join(BACKUP_BASE_DIR, '.backup.lock');
+
+export function findExecutable(command: string, searchPath = process.env.PATH || process.env.Path || ''): string | undefined {
+  const hasPath = path.isAbsolute(command) || command.includes('/') || command.includes('\\');
+  const extensions = process.platform === 'win32'
+    ? ['', ...(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';')]
+    : [''];
+  const candidates = hasPath
+    ? [command]
+    : searchPath.split(path.delimiter).filter(Boolean).flatMap((directory) =>
+        extensions.map((extension) => path.join(directory, `${command}${extension}`))
+      );
+
+  for (const candidate of candidates) {
+    try {
+      if (!fs.statSync(candidate).isFile()) continue;
+      fs.accessSync(candidate, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+      return candidate;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
+function createMongoToolConfig(uri: string): { filePath: string; cleanup: () => void } {
+  if (!uri.trim()) throw new Error('MONGO_URI is not configured');
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'warehouse-mongo-tools-'));
+  const filePath = path.join(directory, 'config.yaml');
+  try {
+    fs.writeFileSync(filePath, `uri: ${JSON.stringify(uri)}\n`, { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    try { fs.rmdirSync(directory); } catch {}
+    throw error;
+  }
+
+  return {
+    filePath,
+    cleanup: () => {
+      try { fs.unlinkSync(filePath); } catch {}
+      try { fs.rmdirSync(directory); } catch {}
+    },
+  };
+}
 
 export interface FullBackupSessionResult {
   sessionId: string;
@@ -382,8 +429,8 @@ export class BackupService {
    */
   public checkBinariesExist(): { pgDump: boolean; pgRestore: boolean } {
     return {
-      pgDump: fs.existsSync(PG_DUMP_PATH),
-      pgRestore: fs.existsSync(PG_RESTORE_PATH),
+      pgDump: Boolean(findExecutable(PG_DUMP_PATH)),
+      pgRestore: Boolean(findExecutable(PG_RESTORE_PATH)),
     };
   }
 
@@ -400,7 +447,8 @@ export class BackupService {
       return { valid: false, tocEntryCount: 0, error: 'Tệp backup có kích thước 0 bytes (rỗng)' };
     }
 
-    if (!fs.existsSync(PG_RESTORE_PATH)) {
+    const pgRestore = findExecutable(PG_RESTORE_PATH);
+    if (!pgRestore) {
       return { valid: false, tocEntryCount: 0, error: `Không tìm thấy pg_restore tại: ${PG_RESTORE_PATH}` };
     }
 
@@ -408,7 +456,7 @@ export class BackupService {
       let stdoutData = '';
       let stderrData = '';
 
-      const child = spawn(PG_RESTORE_PATH, ['--list', filePath], {
+      const child = spawn(pgRestore, ['--list', filePath], {
         windowsHide: true,
         timeout: 30000,
       });
@@ -508,7 +556,8 @@ export class BackupService {
     }
 
     // 2. Kiểm tra binary pg_dump.exe
-    if (!fs.existsSync(PG_DUMP_PATH)) {
+    const pgDump = findExecutable(PG_DUMP_PATH);
+    if (!pgDump) {
       const completedAt = new Date().toISOString();
       const durationMs = Date.now() - startTimeMs;
       const errorMsg = `Không tìm thấy pg_dump.exe tại đường dẫn: ${PG_DUMP_PATH}`;
@@ -614,7 +663,7 @@ export class BackupService {
       let stderrData = '';
 
       // Gọi spawn an toàn: truyền PGPASSWORD qua environment, KHÔNG ghép chuỗi shell
-      const child = spawn(PG_DUMP_PATH, args, {
+      const child = spawn(pgDump, args, {
         env: {
           ...process.env,
           PGPASSWORD: password,
@@ -954,65 +1003,33 @@ export class BackupService {
   /**
    * Kiểm tra các công cụ phục vụ MongoDB Backup (docker, mongodump, mongorestore)
    */
-  public async checkMongoToolsExist(containerName: string = MONGO_CONTAINER): Promise<{
-    docker: boolean;
-    containerRunning: boolean;
+  public async checkMongoToolsExist(): Promise<{
     mongodump: boolean;
     mongorestore: boolean;
+    mongoUriConfigured: boolean;
     error?: string;
   }> {
-    try {
-      const dockerVer = await runProcess(DOCKER_PATH, ['--version'], { timeout: 5000 });
-      if (dockerVer.code !== 0) {
-        return {
-          docker: false,
-          containerRunning: false,
-          mongodump: false,
-          mongorestore: false,
-          error: 'Docker CLI không khả dụng trên host',
-        };
-      }
+    const mongodump = Boolean(findExecutable(MONGODUMP_PATH));
+    const mongorestore = Boolean(findExecutable(MONGORESTORE_PATH));
+    const mongoUriConfigured = Boolean(process.env.MONGO_URI?.trim());
+    const missing = [
+      !mongodump ? `mongodump not found: ${MONGODUMP_PATH}` : '',
+      !mongorestore ? `mongorestore not found: ${MONGORESTORE_PATH}` : '',
+      !mongoUriConfigured ? 'MONGO_URI is not configured' : '',
+    ].filter(Boolean);
 
-      const psCheck = await runProcess(DOCKER_PATH, ['ps', '--filter', `name=${containerName}`, '--format', '{{.Names}}'], { timeout: 5000 });
-      const isRunning = psCheck.stdout.split('\n').map((n) => n.trim()).includes(containerName);
-      if (!isRunning) {
-        return {
-          docker: true,
-          containerRunning: false,
-          mongodump: false,
-          mongorestore: false,
-          error: `Container ${containerName} hiện không chạy`,
-        };
-      }
-
-      const dumpCheck = await runProcess(DOCKER_PATH, ['exec', containerName, 'which', 'mongodump'], { timeout: 5000 });
-      const restoreCheck = await runProcess(DOCKER_PATH, ['exec', containerName, 'which', 'mongorestore'], { timeout: 5000 });
-
-      return {
-        docker: true,
-        containerRunning: true,
-        mongodump: dumpCheck.code === 0,
-        mongorestore: restoreCheck.code === 0,
-        error: (dumpCheck.code !== 0 || restoreCheck.code !== 0) ? 'Không tìm thấy mongodump hoặc mongorestore trong container' : undefined,
-      };
-    } catch (err: any) {
-      return {
-        docker: false,
-        containerRunning: false,
-        mongodump: false,
-        mongorestore: false,
-        error: sanitizeError(err.message),
-      };
-    }
+    return {
+      mongodump,
+      mongorestore,
+      mongoUriConfigured,
+      error: missing.length > 0 ? missing.join('; ') : undefined,
+    };
   }
 
   /**
    * Kiểm tra tính toàn vẹn của tệp archive MongoDB bằng mongorestore --archive --gzip --dryRun -v
    */
-  public async validateMongoBackup(
-    filePath: string,
-    containerName: string = MONGO_CONTAINER
-  ): Promise<MongoValidationResult> {
+  public async validateMongoBackup(filePath: string): Promise<MongoValidationResult> {
     if (!fs.existsSync(filePath)) {
       return { valid: false, collections: [], error: `Tệp không tồn tại: ${filePath}` };
     }
@@ -1022,34 +1039,20 @@ export class BackupService {
       return { valid: false, collections: [], error: 'Tệp backup có kích thước 0 bytes (rỗng)' };
     }
 
-    const tempContainerValidate = `/tmp/mongoval_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.archive.gz`;
-
+    let mongoConfig: ReturnType<typeof createMongoToolConfig> | undefined;
     try {
-      // 1. Copy archive tạm vào container để kiểm tra
-      const cpIn = await runProcess(DOCKER_PATH, ['cp', filePath, `${containerName}:${tempContainerValidate}`], { timeout: 30000 });
-      if (cpIn.code !== 0) {
-        return {
-          valid: false,
-          collections: [],
-          error: `Không thể sao chép file vào container để xác thực: ${sanitizeError(cpIn.stderr)}`,
-        };
-      }
-
-      // 2. Chạy mongorestore dryRun -v
+      mongoConfig = createMongoToolConfig(process.env.MONGO_URI || '');
       const restoreRes = await runProcess(
-        DOCKER_PATH,
-        ['exec', containerName, 'mongorestore', `--archive=${tempContainerValidate}`, '--gzip', '--dryRun', '-v'],
+        MONGORESTORE_PATH,
+        ['--config', mongoConfig.filePath, `--archive=${filePath}`, '--gzip', '--dryRun', '-v'],
         { timeout: 30000 }
       );
-
-      // 3. Dọn dẹp file tạm trong container
-      await runProcess(DOCKER_PATH, ['exec', containerName, 'rm', '-f', tempContainerValidate], { timeout: 10000 });
-
       if (restoreRes.code !== 0) {
         return {
           valid: false,
           collections: [],
-          error: sanitizeError(restoreRes.stderr) || `mongorestore kiểm tra thất bại với mã ${restoreRes.code}`,
+          error: sanitizeError(restoreRes.stderr || restoreRes.error?.message) ||
+            `mongorestore kiểm tra thất bại với mã ${restoreRes.code}`,
         };
       }
 
@@ -1079,13 +1082,13 @@ export class BackupService {
         collections,
       };
     } catch (err: any) {
-      // Đảm bảo dọn dẹp file tạm trong container nếu xảy ra ngoại lệ
-      await runProcess(DOCKER_PATH, ['exec', containerName, 'rm', '-f', tempContainerValidate]).catch(() => {});
       return {
         valid: false,
         collections: [],
         error: sanitizeError(err.message),
       };
+    } finally {
+      mongoConfig?.cleanup();
     }
   }
 
@@ -1149,71 +1152,26 @@ export class BackupService {
     // Tạo tên file tạm duy nhất trên host để tránh xung đột khi chạy đồng thời
     const tempFileName = `${database}_${timestamp}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.archive.gz.tmp`;
     const tempFilePath = path.join(outputDir, tempFileName);
-    const containerTempArchive = `/tmp/mongodump_${timestamp}_${Math.random().toString(36).substring(2, 6)}.archive.gz`;
+    let mongoConfig: ReturnType<typeof createMongoToolConfig> | undefined;
 
     try {
-      // 1. Chạy mongodump vào file tạm bên trong container
+      mongoConfig = createMongoToolConfig(process.env.MONGO_URI || '');
       const dumpRes = await runProcess(
-        DOCKER_PATH,
-        ['exec', containerName, 'mongodump', `--db=${database}`, `--archive=${containerTempArchive}`, '--gzip'],
+        MONGODUMP_PATH,
+        ['--config', mongoConfig.filePath, `--db=${database}`, `--archive=${tempFilePath}`, '--gzip'],
         { timeout: 60000 }
       );
+      mongoConfig.cleanup();
+      mongoConfig = undefined;
 
       if (dumpRes.code !== 0) {
-        // Dọn dẹp trong container
-        await runProcess(DOCKER_PATH, ['exec', containerName, 'rm', '-f', containerTempArchive]).catch(() => {});
-        const completedAt = new Date().toISOString();
-        const durationMs = Date.now() - startTimeMs;
-        const errorMsg = sanitizeError(dumpRes.stderr) || `mongodump thoát với mã ${dumpRes.code}`;
-        const backupId = `mongo_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-        appendBackupHistory({
-          backupId,
-          sessionId: options?.sessionId,
-          backupType: 'MONGODB',
-          database,
-          nodeId: 'MONGO',
-          fileName: '',
-          originalPath: '',
-          createdAt: completedAt,
-          sizeBytes: 0,
-          sizeFormatted: '0 Bytes',
-          checksumSHA256: '',
-          status: 'FAILED',
-          validated: false,
-          replicaStatus: 'SKIPPED',
-          errorMessage: errorMsg,
-          durationMs,
-        });
-        return {
-          database,
-          containerName,
-          success: false,
-          replicaStatus: 'SKIPPED',
-          startedAt,
-          completedAt,
-          durationMs,
-          validated: false,
-          errorMessage: errorMsg,
-        };
-      }
-
-      // 2. Sao chép file từ container sang host dưới tên .tmp
-      const cpRes = await runProcess(
-        DOCKER_PATH,
-        ['cp', `${containerName}:${containerTempArchive}`, tempFilePath],
-        { timeout: 60000 }
-      );
-
-      // 3. Xóa ngay file tạm trong container sau khi sao chép
-      await runProcess(DOCKER_PATH, ['exec', containerName, 'rm', '-f', containerTempArchive]).catch(() => {});
-
-      if (cpRes.code !== 0) {
         if (fs.existsSync(tempFilePath)) {
           try { fs.unlinkSync(tempFilePath); } catch {}
         }
         const completedAt = new Date().toISOString();
         const durationMs = Date.now() - startTimeMs;
-        const errorMsg = `Lỗi sao chép file backup từ container: ${sanitizeError(cpRes.stderr)}`;
+        const errorMsg = sanitizeError(dumpRes.stderr || dumpRes.error?.message) ||
+          `mongodump thoát với mã ${dumpRes.code}`;
         const backupId = `mongo_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
         appendBackupHistory({
           backupId,
@@ -1246,7 +1204,7 @@ export class BackupService {
         };
       }
 
-      // 4. Kiểm tra file tạm trên host
+      // Verify the archive exists before validation or publishing it.
       if (!fs.existsSync(tempFilePath)) {
         const completedAt = new Date().toISOString();
         const durationMs = Date.now() - startTimeMs;
@@ -1323,7 +1281,7 @@ export class BackupService {
 
       // 5. XÁC THỰC ARCHIVE BẰNG MONGORESTORE --DRYRUN -V TRÊN FILE TẠM (.tmp)
       // Đảm bảo chỉ khi archive thực sự hợp lệ mới được đổi tên thành file chính thức
-      const validation = await this.validateMongoBackup(tempFilePath, containerName);
+      const validation = await this.validateMongoBackup(tempFilePath);
       if (!validation.valid) {
         // Validation thất bại -> Xóa file tạm, TUYỆT ĐỐI KHÔNG TẠO/GIỮ FILE CHÍNH THỨC
         try { fs.unlinkSync(tempFilePath); } catch {}
@@ -1481,11 +1439,10 @@ export class BackupService {
         collections: validation.collections,
       };
     } catch (err: any) {
-      // Dọn dẹp cả file tạm trên host và container nếu xảy ra ngoại lệ
+      mongoConfig?.cleanup();
       if (fs.existsSync(tempFilePath)) {
         try { fs.unlinkSync(tempFilePath); } catch {}
       }
-      await runProcess(DOCKER_PATH, ['exec', containerName, 'rm', '-f', containerTempArchive]).catch(() => {});
 
       const completedAt = new Date().toISOString();
       const durationMs = Date.now() - startTimeMs;
