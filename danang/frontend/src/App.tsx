@@ -10,20 +10,16 @@ import {
 } from 'react-router-dom';
 import {
   ArrowDownLeft,
-  ArrowLeftRight,
   ArrowUpRight,
-  ClipboardList,
   LayoutDashboard,
   LogOut,
   Map,
   Package,
 } from 'lucide-react';
-import AuditLogs from './pages/AuditLogs';
 import Dashboard from './pages/Dashboard';
 import Inventory from './pages/Inventory';
 import Login from './pages/Login';
 import StockCatalog from './pages/StockCatalog';
-import Transfer from './pages/Transfer';
 import WarehouseMap from './pages/WarehouseMap';
 
 const navigation = [
@@ -32,8 +28,6 @@ const navigation = [
   { label: 'Sơ đồ kho', to: '/map', icon: Map },
   { label: 'Nhập kho', to: '/import', icon: ArrowDownLeft },
   { label: 'Xuất kho', to: '/export', icon: ArrowUpRight },
-  { label: 'Điều chuyển', to: '/transfer', icon: ArrowLeftRight },
-  { label: 'Nhật ký kiểm toán', to: '/audit', icon: ClipboardList },
 ];
 
 function WarehouseLayout() {
@@ -107,8 +101,6 @@ function WarehouseLayout() {
             <Route path="map" element={<WarehouseMap />} />
             <Route path="import" element={<Inventory />} />
             <Route path="export" element={<Inventory />} />
-            <Route path="transfer" element={<Transfer />} />
-            <Route path="audit" element={<AuditLogs />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

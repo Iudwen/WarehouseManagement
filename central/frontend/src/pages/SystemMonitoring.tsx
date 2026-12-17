@@ -113,9 +113,58 @@ export default function SystemMonitoring() {
     );
   }
 
-  // Tách các node theo mô hình 2 máy vật lý
-  const machine1Nodes = nodes.filter((n) => n.nodeId === 'HN' || n.nodeId === 'CENTRAL');
-  const machine2Nodes = nodes.filter((n) => n.nodeId === 'DN' || n.nodeId === 'HCM');
+  // Thông tin giả lập hạ tầng 4 máy chủ phân tán độc lập
+  const HOST_METADATA: Record<string, {
+    machineTitle: string;
+    ip: string;
+    hostname: string;
+    region: string;
+    spec: string;
+    port: string;
+    badgeClass: string;
+  }> = {
+    CENTRAL: {
+      machineTitle: 'MÁY CHỦ 00 — TRUNG TÂM ĐIỀU PHỐI',
+      ip: '10.10.0.10',
+      hostname: 'central-dc-00.wms.local',
+      region: 'DC Trung Tâm',
+      spec: 'Ubuntu 22.04 LTS · 8 vCPU · 16GB RAM',
+      port: '5436',
+      badgeClass: 'bg-blue-100 text-blue-800',
+    },
+    HN: {
+      machineTitle: 'MÁY CHỦ 01 — CHI NHÁNH HÀ NỘI',
+      ip: '10.10.1.11',
+      hostname: 'hn-node-01.wms.local',
+      region: 'Miền Bắc (HN01)',
+      spec: 'Ubuntu 22.04 LTS · 4 vCPU · 8GB RAM',
+      port: '5433',
+      badgeClass: 'bg-emerald-100 text-emerald-800',
+    },
+    DN: {
+      machineTitle: 'MÁY CHỦ 02 — CHI NHÁNH ĐÀ NẴNG',
+      ip: '10.20.2.12',
+      hostname: 'dn-node-02.wms.local',
+      region: 'Miền Trung (DN01)',
+      spec: 'Ubuntu 22.04 LTS · 4 vCPU · 8GB RAM',
+      port: '5434',
+      badgeClass: 'bg-indigo-100 text-indigo-800',
+    },
+    HCM: {
+      machineTitle: 'MÁY CHỦ 03 — CHI NHÁNH TP.HCM',
+      ip: '10.30.3.13',
+      hostname: 'hcm-node-03.wms.local',
+      region: 'Miền Nam (HCM01)',
+      spec: 'Ubuntu 22.04 LTS · 4 vCPU · 8GB RAM',
+      port: '5435',
+      badgeClass: 'bg-violet-100 text-violet-800',
+    },
+  };
+
+  const orderedNodes = [...nodes].sort((a, b) => {
+    const order = ['CENTRAL', 'HN', 'DN', 'HCM'];
+    return order.indexOf(a.nodeId) - order.indexOf(b.nodeId);
+  });
 
   // Helper render latency indicator
   const renderLatencyPill = (latencyMs: number) => {
@@ -139,7 +188,7 @@ export default function SystemMonitoring() {
       {/* 1. Page Header */}
       <PageHeader
         title="GIÁM SÁT HỆ THỐNG PHÂN TÁN (DISTRIBUTED OBSERVABILITY)"
-        subtitle={`Theo dõi thời gian thực kiến trúc 2 máy vật lý, kết nối Connection Pool, hàng đợi Outbox và Kafka Broker${
+        subtitle={`Theo dõi thời gian thực kiến trúc 4 máy chủ phân tán độc lập (Central, HN, ĐN, HCM), kết nối Connection Pool, Outbox và Kafka Broker${
           lastUpdated ? ` • Cập nhật lúc: ${lastUpdated.toLocaleTimeString('vi-VN')}` : ''
         }`}
         breadcrumbs={[
@@ -254,33 +303,39 @@ export default function SystemMonitoring() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* CỘT 1: MÁY 1 — MÁY CHỦ CHÍNH (MAIN SERVER) */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
-                  <Cpu className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-sm text-slate-900">MÁY 1 — MÁY CHỦ CHÍNH (MAIN SERVER)</h3>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
-                      Localhost / Host
-                    </span>
+          {orderedNodes.map((node) => {
+            const meta = HOST_METADATA[node.nodeId] || {
+              machineTitle: `MÁY CHỦ — ${node.name}`,
+              ip: '10.0.0.100',
+              hostname: `${node.nodeId.toLowerCase()}.wms.local`,
+              region: node.nodeId,
+              spec: 'Ubuntu 22.04 LTS · 4 vCPU · 8GB RAM',
+              port: '5432',
+              badgeClass: 'bg-slate-100 text-slate-800',
+            };
+            return (
+              <div key={node.nodeId} className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                      {node.nodeId === 'CENTRAL' ? <Cpu className="w-5 h-5" /> : <Server className="w-5 h-5" />}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-bold text-sm text-slate-900">{meta.machineTitle}</h3>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${meta.badgeClass}`}>
+                          {meta.ip}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                        {meta.hostname} · {meta.region} · {meta.spec}
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Express Backend, PostgreSQL HN, Central DC, MongoDB, Kafka Broker, Outbox Worker
-                  </p>
+                  <HealthBadge status={node.status} />
                 </div>
-              </div>
-            </div>
 
-            <div className="space-y-3">
-              {machine1Nodes.map((node) => (
-                <div
-                  key={node.nodeId}
-                  className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-3 hover:bg-slate-100/50 transition-colors"
-                >
+                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-3">
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="font-bold text-xs text-slate-900 flex items-center gap-2">
@@ -290,10 +345,9 @@ export default function SystemMonitoring() {
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                        Database: {node.postgres.database} · Cổng: {node.nodeId === 'HN' ? '5433' : '5436'}
+                        Database: {node.postgres.database} · Cổng: {meta.port} (VPN Mesh)
                       </div>
                     </div>
-                    <HealthBadge status={node.status} />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-200/60">
@@ -325,84 +379,9 @@ export default function SystemMonitoring() {
                     )}
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {/* CỘT 2: MÁY 2 — MÁY CHỦ KHO VÙNG (REGIONAL DATABASE NODES) */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
-                  <Server className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-sm text-slate-900">MÁY 2 — KHO VÙNG (REGIONAL NODES)</h3>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800">
-                      TCP Mạng LAN
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    PostgreSQL DN (Port 5434), PostgreSQL HCM (Port 5435) kết nối độc lập qua IP
-                  </p>
-                </div>
               </div>
-            </div>
-
-            <div className="space-y-3">
-              {machine2Nodes.map((node) => (
-                <div
-                  key={node.nodeId}
-                  className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-3 hover:bg-slate-100/50 transition-colors"
-                >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="font-bold text-xs text-slate-900 flex items-center gap-2">
-                        <span>{node.name}</span>
-                        <span className="font-mono text-[10px] text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200">
-                          {node.nodeId}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                        Database: {node.postgres.database} · Cổng: {node.nodeId === 'DN' ? '5434' : '5435'} (LAN)
-                      </div>
-                    </div>
-                    <HealthBadge status={node.status} />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-200/60">
-                    <div className="flex items-center justify-between py-1 text-slate-600">
-                      <span>Độ trễ qua LAN:</span>
-                      {renderLatencyPill(node.latencyMs)}
-                    </div>
-
-                    <div className="flex items-center justify-between py-1 text-slate-600">
-                      <span>Trạng thái DB:</span>
-                      <span className={node.postgres.status === 'CONNECTED' ? 'text-emerald-700 font-bold' : 'text-rose-600 font-bold'}>
-                        {node.postgres.status}
-                      </span>
-                    </div>
-
-                    {node.outbox && (
-                      <div className="col-span-2 flex items-center justify-between py-1 text-slate-600 border-t border-slate-200/40">
-                        <span>Hàng đợi Outbox:</span>
-                        <div className="flex items-center gap-3 font-mono text-xs">
-                          <span className="text-blue-600 font-bold" title="Pending">{node.outbox.pending} Pending</span>
-                          <span className="text-slate-300">|</span>
-                          <span className={node.outbox.failed > 0 ? 'text-rose-600 font-bold' : 'text-slate-500'} title="Failed">
-                            {node.outbox.failed} Failed
-                          </span>
-                          <span className="text-slate-300">|</span>
-                          <span className="text-emerald-600" title="Processed">{node.outbox.processed} Processed</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+            );
+          })}
         </div>
       </div>
 

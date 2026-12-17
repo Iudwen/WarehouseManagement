@@ -725,8 +725,8 @@ export default function BackupRecovery() {
                           <Eye className="w-3.5 h-3.5" />
                         </button>
 
-                        {/* Nút Phục Hồi (Chỉ hiện khi backup SUCCESS & validated) */}
-                        {item.status === 'SUCCESS' && item.validated && (
+                        {/* Nút Phục Hồi (Chỉ hiện khi backup SUCCESS & validated và là Central/Mongo local) */}
+                        {item.status === 'SUCCESS' && item.validated && (item.backupType === 'MONGODB' || item.nodeId === 'CENTRAL') && (
                           <button
                             onClick={() => handleOpenRestoreModal(item)}
                             title="Khôi phục vào database đích an toàn"

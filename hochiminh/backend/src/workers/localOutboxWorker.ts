@@ -19,6 +19,31 @@ const LOCAL_EVENT_TYPES = [
 
 type PublishEvent = (event: OutboxEvent, sourceNode: string) => Promise<unknown>;
 
+const PUBLISH_TIMEOUT_MS = Number(process.env.OUTBOX_PUBLISH_TIMEOUT_MS || 10000);
+const LEASE_TIMEOUT_SECONDS = Number(process.env.OUTBOX_LEASE_TIMEOUT_SECONDS || 30);
+
+async function publishWithTimeout(
+  publish: PublishEvent,
+  event: OutboxEvent,
+  sourceNode: string
+): Promise<unknown> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      publish(event, sourceNode),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const timeoutError = new Error(`Kafka publish timed out after ${PUBLISH_TIMEOUT_MS}ms`);
+          (timeoutError as Error & { code?: string }).code = 'ETIMEDOUT';
+          reject(timeoutError);
+        }, PUBLISH_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function publishClaimedEvents(
   pool: Pool,
   events: OutboxEvent[],
@@ -29,7 +54,7 @@ export async function publishClaimedEvents(
 
   for (const event of events) {
     try {
-      await publish(event, 'HCM01');
+      await publishWithTimeout(publish, event, 'HCM01');
       const updated = await markOutboxProcessed(pool, event.event_id, event.version);
       if (!updated) {
         console.warn(`HCM Outbox event ${event.event_id} was published but its lease was lost.`);
@@ -37,6 +62,7 @@ export async function publishClaimedEvents(
       }
       processed += 1;
     } catch (error) {
+      await disconnectKafka();
       const message = error instanceof Error ? error.message : String(error);
       const retryable = isTransientOutboxError(error);
       const willRetry = retryable || event.retry_count + 1 < event.max_retry_count;
@@ -59,7 +85,7 @@ export async function runOutboxOnce(
   pool: Pool,
   publish: PublishEvent = sendOutboxEventToKafka
 ): Promise<{ claimed: number; processed: number; retried: number }> {
-  await reapExpiredLeases(pool, { leaseTimeoutSeconds: 300, limit: 50 });
+  await reapExpiredLeases(pool, { leaseTimeoutSeconds: LEASE_TIMEOUT_SECONDS, limit: 50 });
   const events = await claimEvents(pool, {
     limit: Number(process.env.OUTBOX_BATCH_SIZE || 10),
     allowedEventTypes: LOCAL_EVENT_TYPES,

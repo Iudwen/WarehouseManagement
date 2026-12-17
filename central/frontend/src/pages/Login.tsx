@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
@@ -8,6 +9,7 @@ import logoKho from '../assets/logo_kho_da_chi_nhanh.png';
 export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const { login } = useAuth();
@@ -98,15 +100,25 @@ export default function Login() {
         </div>
         <div>
           <label className="block text-sm font-semibold mb-1 text-slate-700">Mật khẩu</label>
-          <input
-            type="password"
-            required
-            disabled={loading}
-            className="w-full border border-slate-300 p-2 rounded focus:outline-blue-500 text-slate-800 disabled:bg-slate-100"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Nhập mật khẩu"
-          />
+          <div className="relative">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              required
+              disabled={loading}
+              className="w-full border border-slate-300 p-2 pr-10 rounded focus:outline-blue-500 text-slate-800 disabled:bg-slate-100"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Nhập mật khẩu"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-500 hover:text-slate-700"
+              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
         <button
           type="submit"
